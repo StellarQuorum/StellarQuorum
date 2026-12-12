@@ -94,6 +94,8 @@ export class EnvError extends Error {
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 /** Version byte of a contract strkey: (2 << 3) === 'C'. */
 const CONTRACT_VERSION_BYTE = 2 << 3;
+/** Version byte of an account strkey: (6 << 3) === 'G'. */
+const ACCOUNT_VERSION_BYTE = 6 << 3;
 
 function base32Decode(value: string): number[] | null {
   const bytes: number[] = [];
@@ -151,6 +153,16 @@ export function isValidContractId(value: string): boolean {
   // 33 payload bytes (version byte + 32-byte hash) + 2 checksum bytes = 35
   // bytes, which is 56 base32 characters.
   return value.length === 56 && isValidStrkey(value, CONTRACT_VERSION_BYTE);
+}
+
+/**
+ * An account address: a 56-character strkey over a 32-byte ed25519 public
+ * key, with the `G` version byte.
+ */
+export function isValidAccountId(value: string): boolean {
+  // 33 payload bytes (version byte + 32-byte key) + 2 checksum bytes = 35
+  // bytes, which is 56 base32 characters.
+  return value.length === 56 && isValidStrkey(value, ACCOUNT_VERSION_BYTE);
 }
 
 function isValidHttpUrl(value: string): boolean {

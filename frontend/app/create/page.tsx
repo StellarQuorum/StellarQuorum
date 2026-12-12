@@ -6,7 +6,7 @@ import Link from "next/link";
 import { t } from "@/lib/i18n";
 import { useLocalStorage } from "@/lib/useLocalStorage";
 import MarkdownPreview from "@/components/MarkdownPreview";
-import { isValidStellarAddress } from "@/lib/validators";
+import { isValidContractId } from "@/lib/validators";
 import { getProposalTemplates, type ProposalTemplate } from "@/lib/proposal-templates";
 import { useWallet } from "@/components/WalletProvider";
 import { getWalletAdapter } from "@/lib/wallets";
@@ -71,7 +71,7 @@ export default function CreatePage() {
 
   const validateContractAddress = () => {
     const address = form.contractAddress.trim();
-    const valid = !address || isValidStellarAddress(address);
+    const valid = !address || isValidContractId(address);
     setContractAddressError(valid ? null : "Invalid Stellar contract address");
     return valid;
   };
