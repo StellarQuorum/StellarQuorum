@@ -113,6 +113,11 @@ const MAX_VETO_REASON_LENGTH: u32 = 1_000;
 /// resources `execute()` spends dispatching them.
 const MAX_PROPOSAL_ACTIONS: u32 = 10;
 
+/// Maximum number of proposals a single paginated read may return. Bounds
+/// the work and read budget `get_proposals`, `get_proposal_summaries` and
+/// `get_proposals_by_proposer` spend loading proposals.
+const MAX_PAGE_SIZE: u32 = 100;
+
 /// Ledgers in roughly one day, at Stellar's ~5 second close time.
 const LEDGERS_PER_DAY: u32 = 17_280;
 
@@ -927,8 +932,7 @@ impl GovernanceContract {
     /// `limit` is bounded to prevent resource exhaustion.
     /// Returns an empty vector if start is beyond the last proposal.
     pub fn get_proposals(env: Env, start: u64, limit: u32) -> Result<soroban_sdk::Vec<Proposal>, GovernanceError> {
-        const MAX_PAGE_SIZE: u32 = 100;
-        let bounded_limit = if limit > MAX_PAGE_SIZE { MAX_PAGE_SIZE } else { limit };
+        let bounded_limit = limit.min(MAX_PAGE_SIZE);
 
         let count = Self::get_proposal_count(env.clone());
         let mut proposals = soroban_sdk::Vec::new(&env);
@@ -957,8 +961,7 @@ impl GovernanceContract {
         start: u64,
         limit: u32,
     ) -> Result<soroban_sdk::Vec<ProposalSummary>, GovernanceError> {
-        const MAX_PAGE_SIZE: u32 = 100;
-        let bounded_limit = if limit > MAX_PAGE_SIZE { MAX_PAGE_SIZE } else { limit };
+        let bounded_limit = limit.min(MAX_PAGE_SIZE);
 
         let count = Self::get_proposal_count(env.clone());
         let mut summaries = soroban_sdk::Vec::new(&env);
@@ -993,8 +996,6 @@ impl GovernanceContract {
 
     /// Returns all proposals opened by a specific address.
     /// Returns an empty vector if the address has never proposed.
-/// Returns all proposals opened by a specific address.
-    /// Returns an empty vector if the address has never proposed.
     /// `start` is the first proposal index to return (1-indexed, per-proposer).
     /// `limit` is bounded to prevent resource exhaustion.
     pub fn get_proposals_by_proposer(
@@ -1004,7 +1005,7 @@ impl GovernanceContract {
         limit: Option<u32>,
     ) -> soroban_sdk::Vec<Proposal> {
         let start_idx = start.unwrap_or(1);
-        let limit_val = limit.unwrap_or(100);
+        let limit_val = limit.unwrap_or(MAX_PAGE_SIZE).min(MAX_PAGE_SIZE);
 
         let count: u64 = env.storage().persistent()
             .get(&DataKey::ProposerCount(proposer.clone()))
