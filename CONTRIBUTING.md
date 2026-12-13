@@ -509,6 +509,12 @@ npm test                 # runs frontend tests (default)
 | `style/` | Visual/CSS changes |
 | `chore/` | Tooling, CI, dependencies |
 
+### Opening an Issue
+
+When you open a new issue, pick a template from the "New issue" chooser. The templates live in [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/) and cover bug reports (`bug_report.md`), smart contract issues (`contract_issue.md`), frontend issues (`frontend_issue.md`), SDK issues (`sdk_issue.md`), documentation issues (`docs_issue.md`), and feature requests (`feature_request.md`). Blank issues are disabled, so choose the template closest to your report to make sure the relevant details (for example browser, wallet, and network for a frontend issue, or page and section for a documentation issue) are included.
+
+If you suspect a vulnerability, do not open a public issue. Use the private reporting link in the issue chooser instead; see [SECURITY.md](SECURITY.md) and [BUG_BOUNTY.md](BUG_BOUNTY.md) for the process and scope. For general questions, check the [FAQ](docs/faq.md) first.
+
 ---
 
 ## Contributing to Contracts
