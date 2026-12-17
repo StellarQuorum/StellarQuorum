@@ -13,14 +13,45 @@ import ts from 'typescript';
 const sdkRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLIENT_CLASS = 'QuorumClient';
 
-// Functions that exist in the contract but are intentionally not wrapped
+/** Map contract function names to SDK client method names, handling camelCase conversion and exceptions. */
+function contractNameToMethodName(contractFn, contractName) {
+  // Explicit aliases for functions that don't follow the standard naming pattern
+  const aliases = {
+    governance: {
+      'get_past_votes': 'getPastVotes',
+      'get_voting_power': 'getVotingPower',
+      'update_config': 'updateGovernanceConfig',
+    },
+    token: {
+      'get_balance': 'getBalance',
+      'get_allowance': 'getAllowance',
+      'get_spendable_balance': 'getSpendableBalance',
+      'get_locked_balance': 'getLockedBalance',
+      'set_admin': 'setAdmin',
+    },
+  };
+
+  const alias = aliases[contractName]?.[contractFn];
+  if (alias) return alias;
+
+  // For builders (write functions), prefix with 'build' and convert to camelCase
+  const writeOps = new Set(['create_proposal', 'vote', 'unvote', 'finalize', 'queue', 'execute', 'cancel', 'veto', 'delegate', 'transfer', 'approve', 'revoke', 'burn', 'burn_from', 'mint', 'stake', 'unstake', 'increase_stake', 'extend_stake', 'update_config', 'update_quorum', 'update_timelock', 'update_veto_window']);
+  const isBuild = writeOps.has(contractFn);
+
+  // Convert snake_case to camelCase
+  const camelCase = contractFn.replace(/_([a-z])/g, (_, char) => char.toUpperCase());
+
+  return isBuild ? `build${camelCase[0].toUpperCase()}${camelCase.slice(1)}` : camelCase;
+}
+
+/** Functions that exist in the contract but are intentionally not wrapped, with reasons. */
 const EXCLUSIONS = {
-  governance: [
-    'init', // internal initialization
-  ],
-  token: [
-    'init', // internal initialization
-  ],
+  governance: {
+    'initialize': 'contract initialization, called by deployer, not intended for SDK users',
+  },
+  token: {
+    'initialize': 'contract initialization, called by deployer, not intended for SDK users',
+  },
 };
 
 function parse(filePath) {
@@ -58,19 +89,27 @@ function getContractFunctions(specPath) {
 function checkCoverage(specPath, contractName) {
   const clientMethods = new Set(getClientMethods());
   const contractFunctions = getContractFunctions(specPath);
-  const excluded = new Set(EXCLUSIONS[contractName] || []);
+  const exclusions = EXCLUSIONS[contractName] || {};
+  const excludedSet = new Set(Object.keys(exclusions));
 
-  const missing = contractFunctions.filter(
-    fn => !clientMethods.has(fn) && !excluded.has(fn)
-  );
+  const missing = [];
+  for (const fn of contractFunctions) {
+    if (excludedSet.has(fn)) continue;
+    const methodName = contractNameToMethodName(fn, contractName);
+    if (!clientMethods.has(methodName)) {
+      missing.push({ contractFn: fn, suggestedMethod: methodName });
+    }
+  }
 
   if (missing.length > 0) {
     console.error(
       `\n❌ ${contractName} contract has ${missing.length} function(s) not wrapped in SDK:`
     );
-    missing.forEach(fn => console.error(`   - ${fn}`));
+    missing.forEach(item => {
+      console.error(`   - ${item.contractFn} (expected: ${item.suggestedMethod})`);
+    });
     console.error(
-      '\nAdd a wrapper method to QuorumClient or add an entry to EXCLUSIONS with a reason.\n'
+      '\nAdd a wrapper method to QuorumClient with the suggested name, or add an entry to EXCLUSIONS with a reason.\n'
     );
     return false;
   }

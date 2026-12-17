@@ -5,6 +5,7 @@ import { SimulationBatcher, postSimulationBatch } from './batch.js';
 import { GovernanceContractError, GOVERNANCE_ERROR_MESSAGES, GovernanceError, governanceErrorFromCode, parseGovernanceError, RpcTimeoutError, TransactionFailedError, contractErrorCode } from './errors.js';
 import { decodeEvent } from './events.js';
 import type { DelegatedEvent, ProposalVetoedEvent } from './events.js';
+import { getMethodsToInvalidate } from './cache-invalidation.js';
 
 /**
  * Source account used for read-only simulation.
@@ -727,6 +728,28 @@ export class QuorumClient {
     }
   }
 
+  /** Extract the contract function name from a signed transaction's invokeHostFunction operation. */
+  private getInvokedFunctionName(signedXdr: string): string | undefined {
+    try {
+      const transaction = TransactionBuilder.fromXDR(signedXdr, this.config.networkPassphrase);
+      if (!(transaction instanceof Transaction)) return undefined;
+      if (transaction.operations.length !== 1) return undefined;
+      const op = transaction.operations[0];
+      if (op.type !== 'invokeHostFunction') return undefined;
+      const invoke = op as Parameters<typeof xdr.Operation.operationBody>[0];
+      if (!invoke.args || invoke.args.length < 1) return undefined;
+      const arg = invoke.args[0];
+      if (arg.switch() !== xdr.ScValType.scvTypeVec()) return undefined;
+      const vec = arg.vec();
+      if (!vec || vec.length < 1) return undefined;
+      const fn = vec[0];
+      if (fn.switch() !== xdr.ScValType.scvTypeSymbol()) return undefined;
+      return fn.sym()?.toString('utf8');
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Submit already-signed XDR once, then poll until the network confirms it. */
   async submitAndWait(signedXdr: string, options?: TransactionConfirmationOptions): Promise<rpc.Api.GetSuccessfulTransactionResponse> {
     const transaction = TransactionBuilder.fromXDR(signedXdr, this.config.networkPassphrase);
@@ -741,7 +764,20 @@ export class QuorumClient {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       const result = await this.read('getTransaction', () => this.server.getTransaction(submitted.hash));
-      if (result.status === rpc.Api.GetTransactionStatus.SUCCESS) return result;
+      if (result.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+        // After successful confirmation, invalidate cache entries that may have changed
+        const functionName = this.getInvokedFunctionName(signedXdr);
+        const methodsToInvalidate = getMethodsToInvalidate(functionName);
+        if (methodsToInvalidate !== undefined) {
+          for (const method of methodsToInvalidate) {
+            this.cache.invalidate(method);
+          }
+        } else {
+          // Unknown function or multi-operation transaction: clear entire cache
+          this.cache.invalidate();
+        }
+        return result;
+      }
       if (result.status === rpc.Api.GetTransactionStatus.FAILED) {
         const message = formatTransactionFailure(result);
         throw new TransactionFailedError(result.txHash, message, contractErrorCode(message));

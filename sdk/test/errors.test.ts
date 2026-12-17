@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
-import { GovernanceError, TokenError, parseGovernanceError, parseTokenError, contractErrorCode } from '../src/errors';
+import { GovernanceError, TokenError, parseGovernanceError, parseTokenError, contractErrorCode, TOKEN_ERROR_MESSAGES, GOVERNANCE_ERROR_MESSAGES, tokenErrorFromCode, governanceErrorFromCode } from '../src/errors';
 import { mapGovernanceSimulationError } from '../src/client';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
@@ -40,6 +40,36 @@ describe('parsing raw contract errors', () => {
   it('rejects codes outside the enum', () => {
     expect(parseGovernanceError('Error(Contract, #99)')).toBeUndefined();
     expect(parseTokenError('Error(Contract, #99)')).toBeUndefined();
+  });
+});
+
+describe('error messages', () => {
+  it('every GovernanceError code has a message', () => {
+    for (const code of Object.values(GovernanceError).filter((value): value is GovernanceError => typeof value === 'number')) {
+      expect(GOVERNANCE_ERROR_MESSAGES[code]).toBeDefined();
+      expect(typeof GOVERNANCE_ERROR_MESSAGES[code]).toBe('string');
+      expect(GOVERNANCE_ERROR_MESSAGES[code].length).toBeGreaterThan(0);
+    }
+  });
+
+  it('every TokenError code has a message', () => {
+    for (const code of Object.values(TokenError).filter((value): value is TokenError => typeof value === 'number')) {
+      expect(TOKEN_ERROR_MESSAGES[code]).toBeDefined();
+      expect(typeof TOKEN_ERROR_MESSAGES[code]).toBe('string');
+      expect(TOKEN_ERROR_MESSAGES[code].length).toBeGreaterThan(0);
+    }
+  });
+
+  it('parseGovernanceError and governanceErrorFromCode agree', () => {
+    for (const code of Object.values(GovernanceError).filter((value): value is GovernanceError => typeof value === 'number')) {
+      expect(parseGovernanceError(`Error(Contract, #${code})`)).toBe(governanceErrorFromCode(code));
+    }
+  });
+
+  it('parseTokenError and tokenErrorFromCode agree', () => {
+    for (const code of Object.values(TokenError).filter((value): value is TokenError => typeof value === 'number')) {
+      expect(parseTokenError(`Error(Contract, #${code})`)).toBe(tokenErrorFromCode(code));
+    }
   });
 });
 
