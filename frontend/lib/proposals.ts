@@ -266,8 +266,10 @@ export function toUiProposal(p: ChainProposal, latestLedger: number, now = Date.
     abstainVotes: Number(p.abstainVotes),
     quorumRequired: Number(p.quorumRequired),
     category: "General",
+    kind: p.kind,
     actions: [],
     votes: [],
+    metadataUri: p.metadataUri || undefined,
     conviction,
   };
 }

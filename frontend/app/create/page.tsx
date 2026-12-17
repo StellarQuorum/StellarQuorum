@@ -18,9 +18,9 @@ const CATEGORIES = ["financial", "technical", "treasury", "governance", "securit
 const DURATIONS = ["three", "five", "seven", "fourteen", "thirty"].map(key => t("create.durations." + key));
 const QUORUM = t("create.quorumValue");
 type Step = "edit" | "review" | "submitted";
-interface FormState { title: string; category: string; description: string; duration: string; contractAddress: string; functionName: string; actionDescription: string }
+interface FormState { title: string; category: string; description: string; duration: string; metadataUri: string; contractAddress: string; functionName: string; actionDescription: string }
 
-const EMPTY_FORM: FormState = { title: "", category: t("create.categories.governance"), description: "", duration: t("create.durations.seven"), contractAddress: "", functionName: "", actionDescription: "" };
+const EMPTY_FORM: FormState = { title: "", category: t("create.categories.governance"), description: "", duration: t("create.durations.seven"), metadataUri: "", contractAddress: "", functionName: "", actionDescription: "" };
 const DRAFT_KEY = "proposal-draft";
 
 export default function CreatePage() {
@@ -219,6 +219,7 @@ export default function CreatePage() {
           )}
         </div>
         <div><label htmlFor="proposal-duration" className="text-sm text-slate-400 mb-1.5 block">{t("create.duration")}</label><select id="proposal-duration" value={form.duration} onChange={set("duration")} className={inputClass}>{DURATIONS.map(duration => <option key={duration}>{duration}</option>)}</select></div>
+        <div><label htmlFor="proposal-metadata" className="text-sm text-slate-400 mb-1.5 flex items-center gap-1 block">{t("create.metadataUri")}<span className="text-xs text-slate-500">{t("common.optional")}</span></label><input id="proposal-metadata" value={form.metadataUri} onChange={set("metadataUri")} placeholder="https://example.com/proposal.md or ipfs://..." className={inputClass} /></div>
       </div>
       <div className="p-5 rounded-xl bg-[#0d1520] border border-[#1a2535] flex flex-col gap-5">
         <div className="flex items-center gap-2"><Plus size={16} className="text-blue-400" /><h2 className="font-semibold text-white">{t("create.action")}</h2><span className="text-xs text-slate-500">{t("common.optional")}</span></div>

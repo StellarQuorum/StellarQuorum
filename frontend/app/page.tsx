@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function Home() {
   const proposals = await getProposals();
   const activeCount = proposals.filter(p => p.status === "active").length;
+  const totalVotesCast = proposals.reduce((sum, p) => sum + p.forVotes + p.againstVotes + p.abstainVotes, 0);
   const recentProposals = proposals.slice(0, 4);
 
   return (
@@ -47,7 +48,7 @@ export default async function Home() {
           {[
             { value: formatNumber(proposals.length), label: t("home.totalProposals") },
             { value: formatNumber(activeCount), label: t("home.activeVotes") },
-            { value: "1.2M XLM", label: t("home.totalGoverned") },
+            { value: formatNumber(totalVotesCast), label: t("home.totalGoverned") },
           ].map(s => (
             <div key={s.label}>
               <div className="text-3xl font-bold text-blue-400">{s.value}</div>

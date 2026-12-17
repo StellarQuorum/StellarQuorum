@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Wallet } from "lucide-react";
 import { createQuorumClient } from "@/lib/config";
 import { getEnv } from "@/lib/env";
+import { describeError } from "@/lib/errors";
 import { getWalletAdapter } from "@/lib/wallets";
 import { useWallet } from "./WalletProvider";
 
@@ -22,10 +23,6 @@ function formatAmount(value: bigint, decimals: number): string {
   const whole = value / scale;
   const fraction = (value % scale).toString().padStart(decimals, "0").replace(/0+$/, "");
   return fraction ? `${whole.toLocaleString()}.${fraction}` : whole.toLocaleString();
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : "Could not read staking data.";
 }
 
 export default function StakingPanel() {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createQuorumClient, USE_FIXTURE } from "../lib/config";
 import { getEnv } from "../lib/env";
 import { t } from "../lib/i18n";
+import { describeError } from "../lib/errors";
 import { PROPOSAL_CHANGED_EVENT } from "../lib/useLiveProposal";
 import { useWallet } from "./WalletProvider";
 
@@ -87,7 +88,7 @@ export default function VoteButtons({ proposalId }: { proposalId: string }) {
     } catch (error) {
       setNotice({
         tone: "error",
-        message: error instanceof Error && error.message ? error.message : t("vote.failed"),
+        message: describeError(error),
       });
     } finally {
       setBusy(null);
