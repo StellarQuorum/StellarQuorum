@@ -27,8 +27,9 @@ it('reads and filters delegation changes for the connected delegator', async () 
       value: structVal({ delegator: new Address(OTHER).toScVal(), delegatee: new Address(USER).toScVal() }),
     },
   ] } as never);
-  await expect(client.getDelegationEvents(USER)).resolves.toEqual([
-    { type: 'delegated', delegator: USER, delegatee: OTHER, ledger: 200_000 },
-  ]);
+  await expect(client.getDelegationEvents(USER)).resolves.toEqual({
+    events: [{ type: 'delegated', delegator: USER, delegatee: OTHER, ledger: 200_000 }],
+    startLedger: 79_040,
+  });
   expect(getEvents.mock.calls[0][0]).toMatchObject({ startLedger: 79_040, endLedger: 200_000, limit: 1000 });
 });

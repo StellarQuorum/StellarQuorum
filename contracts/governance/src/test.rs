@@ -4361,3 +4361,119 @@ fn update_config_leaves_an_open_proposal_on_its_original_rules() {
     assert_eq!(after.end_ledger, before.end_ledger);
     assert_eq!(after.timelock_period, before.timelock_period);
 }
+
+// ─── Resource baseline (issue #667) ─────────────────────────────────────────
+
+// ─── TTL coverage (issue #668) ───────────────────────────────────────────────
+
+/// Helper: get TTL of a persistent storage key within the contract context.
+fn key_ttl<K>(env: &Env, governance_id: &Address, key: K) -> u32
+where
+    K: IntoVal<Env, Val>,
+{
+    env.as_contract(governance_id, || {
+        env.storage().persistent().get_ttl(&key)
+    })
+}
+
+#[test]
+fn all_persistent_keys_get_ttl_extended_through_full_lifecycle() {
+    let env = Env::default();
+    env.ledger().set_sequence_number(GENESIS);
+
+    let (admin, token_id, governance_id) = deploy(&env, 1_000_000, QUORUM_BPS);
+    let governance = GovernanceContractClient::new(&env, &governance_id);
+    let token = QuorumTokenClient::new(&env, &token_id);
+
+    let voter1 = Address::generate(&env);
+    let voter2 = Address::generate(&env);
+
+    token.mint(&admin, &1_000_000);
+    token.transfer(&admin, &voter1, &200_000);
+    token.transfer(&admin, &voter2, &200_000);
+
+    env.ledger().set_sequence_number(OPENED);
+
+    let title = String::from_str(&env, "Test Proposal");
+    let description = String::from_str(&env, "Full lifecycle test");
+    let id = governance.create_proposal(&admin, &title, &description, &String::from_str(&env, ""));
+
+    let _ = governance.get_config();
+    let _ = governance.get_proposal_count();
+    let proposal = governance.get_proposal(&id);
+
+    governance.vote(&voter1, &id, &1);
+    governance.vote(&voter2, &id, &0);
+
+    let _ = governance.get_delegate(&voter1);
+    let _ = governance.get_proposals_by_proposer(&admin, &None, &None);
+
+    env.ledger().set_sequence_number(proposal.end_ledger + 1);
+    let _ = governance.finalize(&id);
+
+    let allowed_target = Address::generate(&env);
+    governance.allow_target(&allowed_target);
+
+    env.as_contract(&governance_id, || {
+        let check_key_ttl = |key: DataKey| -> bool {
+            env.storage().persistent().get_ttl(&key) >= TTL_THRESHOLD
+        };
+
+        assert!(check_key_ttl(DataKey::Config));
+        assert!(check_key_ttl(DataKey::ProposalCount));
+        assert!(check_key_ttl(DataKey::Proposal(id)));
+        assert!(check_key_ttl(DataKey::HasVoted(id, voter1.clone())));
+        assert!(check_key_ttl(DataKey::HasVoted(id, voter2.clone())));
+        assert!(check_key_ttl(DataKey::VoteWeight(id, voter1.clone())));
+        assert!(check_key_ttl(DataKey::VoteWeight(id, voter2.clone())));
+        assert!(check_key_ttl(DataKey::Delegate(voter1.clone())));
+        assert!(check_key_ttl(DataKey::ProposerIndex(admin.clone(), 1)));
+        assert!(check_key_ttl(DataKey::ProposerCount(admin.clone())));
+        assert!(check_key_ttl(DataKey::Deposit(id)));
+        assert!(check_key_ttl(DataKey::ProposalAction(id)));
+        assert!(check_key_ttl(DataKey::AllowedTarget(allowed_target)));
+        assert!(check_key_ttl(DataKey::LastProposal(admin.clone())));
+        assert!(check_key_ttl(DataKey::Stats));
+    });
+}
+
+#[test]
+fn max_page_of_proposals_stays_within_resource_budget() {
+    let env = Env::default();
+    env.ledger().set_sequence_number(GENESIS);
+
+    let (admin, _, governance_id) = deploy(&env, 1_000_000_000_000_000, QUORUM_BPS);
+    let governance = GovernanceContractClient::new(&env, &governance_id);
+
+    env.ledger().set_sequence_number(OPENED);
+
+    const MAX_PAGE_SIZE: u32 = 100;
+    let title_base = "x".repeat(100);
+    let desc_base = "y".repeat(10_000);
+
+    for _i in 0..MAX_PAGE_SIZE as u64 {
+        let title = String::from_str(&env, &title_base[..200.min(title_base.len())]);
+        let description = String::from_str(&env, &desc_base);
+        governance.create_proposal(&admin, &title, &description, &String::from_str(&env, ""));
+    }
+
+    let proposals = governance.get_proposals(&0, &MAX_PAGE_SIZE);
+    let get_proposals_cpu = env.cost_estimate().budget().cpu_instruction_cost();
+    let get_proposals_memory = env.cost_estimate().budget().memory_bytes_cost();
+
+    std::println!("get_proposals (100 max-length) budget: cpu={}, memory={}", get_proposals_cpu, get_proposals_memory);
+    assert_eq!(proposals.len() as u32, MAX_PAGE_SIZE);
+
+    assert!(get_proposals_cpu <= 10_000_000, "get_proposals CPU budget exceeded");
+    assert!(get_proposals_memory <= 1_048_576, "get_proposals memory budget exceeded");
+
+    let summaries = governance.get_proposal_summaries(&0, &MAX_PAGE_SIZE);
+    let get_summaries_cpu = env.cost_estimate().budget().cpu_instruction_cost();
+    let get_summaries_memory = env.cost_estimate().budget().memory_bytes_cost();
+
+    std::println!("get_proposal_summaries (100 proposals) budget: cpu={}, memory={}", get_summaries_cpu, get_summaries_memory);
+    assert_eq!(summaries.len() as u32, MAX_PAGE_SIZE);
+
+    assert!(get_summaries_cpu <= 10_000_000, "get_proposal_summaries CPU budget exceeded");
+    assert!(get_summaries_memory <= 1_048_576, "get_proposal_summaries memory budget exceeded");
+}

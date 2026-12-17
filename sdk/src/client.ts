@@ -238,7 +238,7 @@ export class QuorumClient {
   }
 
   /** Recent on-chain delegation changes for an address (Soroban's retained event window). */
-  async getDelegationEvents(address: string): Promise<Array<DelegatedEvent & { ledger: number }>> {
+  async getDelegationEvents(address: string): Promise<{ events: Array<DelegatedEvent & { ledger: number }>; startLedger: number }> {
     const latestLedger = await this.getLatestLedger();
     const startLedger = Math.max(1, latestLedger - 120_960);
     const topic = nativeToScVal('delegated', { type: 'symbol' }).toXDR('base64');
@@ -256,7 +256,7 @@ export class QuorumClient {
         events.push({ ...decoded, ledger: Number(event.ledger) });
       }
     }
-    return events.sort((a, b) => b.ledger - a.ledger);
+    return { events: events.sort((a, b) => b.ledger - a.ledger), startLedger };
   }
 
   async getProposalCount(options?: ReadOptions): Promise<bigint> {
