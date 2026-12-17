@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/StellarQuorum/StellarQuorum/security/advisories/new
+    about: Report security issues privately
+  - name: Usage questions
+    url: https://github.com/StellarQuorum/StellarQuorum/discussions/categories/governance-questions
+    about: Ask questions about governance, proposals, or how to use Quorum

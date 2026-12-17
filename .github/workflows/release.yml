@@ -16,8 +16,7 @@ on:
         type: string
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -34,26 +33,36 @@ jobs:
     outputs:
       version: ${{ steps.validate.outputs.version }}
       tag: ${{ steps.validate.outputs.tag }}
+      commit: ${{ steps.validate.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - id: validate
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG="${{ github.event.inputs.tag }}"
+            # For dispatch runs, verify the tag exists
+            if ! git rev-parse "$TAG" > /dev/null 2>&1; then
+              echo "Tag '$TAG' does not exist" >&2
+              exit 1
+            fi
           else
             TAG="${GITHUB_REF_NAME}"
           fi
-          
+
           # Validate tag format (vX.Y.Z)
           if ! echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "Invalid tag format: $TAG (expected vX.Y.Z)" >&2
             exit 1
           fi
-          
+
+          COMMIT=$(git rev-parse "$TAG^{commit}")
           VERSION="${TAG#v}"
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "Releasing version $VERSION (tag: $TAG)"
+          echo "commit=$COMMIT" >> $GITHUB_OUTPUT
+          echo "Releasing version $VERSION (tag: $TAG, commit: $COMMIT)"
 
   build-contracts:
     name: Build contracts
@@ -61,6 +70,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ (github.event_name == 'workflow_dispatch' && needs.validate-tag.outputs.tag) || '' }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -152,6 +163,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ (github.event_name == 'workflow_dispatch' && needs.validate-tag.outputs.tag) || '' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -203,6 +216,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ (github.event_name == 'workflow_dispatch' && needs.validate-tag.outputs.tag) || '' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -230,6 +245,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ (github.event_name == 'workflow_dispatch' && needs.validate-tag.outputs.tag) || '' }}
       - id: notes
         run: |
           TAG="${{ needs.validate-tag.outputs.tag }}"
@@ -274,6 +290,8 @@ jobs:
     name: Create GitHub release
     needs: [validate-tag, build-contracts, build-sdk, build-frontend, generate-release-notes]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Download WASM artifacts
@@ -306,6 +324,11 @@ jobs:
         with:
           name: sdk-sbom
           path: artifacts/sbom/sdk
+      - name: Print commit being released
+        env:
+          COMMIT: ${{ needs.validate-tag.outputs.commit }}
+        run: |
+          echo "Releasing commit: $COMMIT"
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -315,6 +338,7 @@ jobs:
           gh release create "$TAG" \
             --title "$TAG" \
             --notes "$NOTES" \
+            --verify-tag \
             artifacts/wasm/*.wasm \
             artifacts/specs/*.json \
             artifacts/sbom/contracts/*.json \
@@ -325,6 +349,9 @@ jobs:
     name: Publish SDK to npm
     needs: [validate-tag, build-sdk, create-release]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     defaults:
       run:
         working-directory: sdk
