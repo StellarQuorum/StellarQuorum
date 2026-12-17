@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Proposal } from "@/lib/types";
 import QuorumProgress from "./QuorumProgress";
 import StatusBadge from "./StatusBadge";
+import ProposalKindBadge from "./ProposalKindBadge";
 import VoteBar from "./VoteBar";
 import { describeDeadline, formatAbsolute } from "@/lib/time";
 
@@ -15,6 +16,7 @@ export default function ProposalCard({ proposal }: { proposal: Proposal }) {
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="flex items-center gap-2 flex-wrap">
             <StatusBadge status={proposal.status} />
+            <ProposalKindBadge kind={proposal.kind} />
             <span className="text-xs px-2 py-0.5 rounded-full bg-[#162032] text-slate-400 border border-[#1e2d40]">
               {proposal.category}
             </span>
