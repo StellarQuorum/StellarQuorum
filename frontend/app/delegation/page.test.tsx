@@ -23,16 +23,19 @@ describe("DelegationPage", () => {
   });
 
   it("loads delegated events for the connected account and displays an empty state", async () => {
-    mockedClient.mockResolvedValue({ getDelegationEvents: jest.fn().mockResolvedValue([]) } as never);
+    mockedClient.mockResolvedValue({ getDelegationEvents: jest.fn().mockResolvedValue({ events: [], startLedger: 1000 }) } as never);
     renderWithWallet("GUSER");
     await waitFor(() => expect(screen.getByText("No delegation changes were found for this account in the available event history.")).toBeInTheDocument());
   });
 
   it("renders on-chain delegation and revocation events", async () => {
-    mockedClient.mockResolvedValue({ getDelegationEvents: jest.fn().mockResolvedValue([
-      { type: "delegated", ledger: 42, delegator: "GUSER", delegatee: "GDELEGATE" },
-      { type: "delegated", ledger: 39, delegator: "GUSER", delegatee: "GUSER" },
-    ]) } as never);
+    mockedClient.mockResolvedValue({ getDelegationEvents: jest.fn().mockResolvedValue({
+      events: [
+        { type: "delegated", ledger: 42, delegator: "GUSER", delegatee: "GDELEGATE" },
+        { type: "delegated", ledger: 39, delegator: "GUSER", delegatee: "GUSER" },
+      ],
+      startLedger: 1000,
+    }) } as never);
     renderWithWallet("GUSER");
     await waitFor(() => expect(screen.getByText("GDELEGATE")).toBeInTheDocument());
     expect(screen.getByText("#42")).toBeInTheDocument();
