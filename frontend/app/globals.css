@@ -1,5 +1,45 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Existing arbitrary dark palettes are mapped to light equivalents when .dark
+ * is absent, keeping the rest of the app theme-aware without duplicating
+ * overrides onto every component. */
+html:not(.dark) [class*="bg-[#0d1520]"],
+html:not(.dark) [class*="bg-[#0b1119]"],
+html:not(.dark) [class*="bg-[#0a0f18]"] {
+  background-color: #ffffff;
+}
+
+html:not(.dark) [class*="bg-[#080c10]"],
+html:not(.dark) [class*="bg-[#162032]"] {
+  background-color: #f8fafc;
+}
+
+html:not(.dark) [class*="border-[#1a2535]"],
+html:not(.dark) [class*="border-[#1e2d40]"],
+html:not(.dark) [class*="border-[#0f1a28]"] {
+  border-color: #dbe3ef;
+}
+
+html:not(.dark) [class*="text-slate-300"],
+html:not(.dark) [class*="text-slate-400"],
+html:not(.dark) [class*="text-slate-500"],
+html:not(.dark) [class*="text-slate-600"] {
+  color: #475569;
+}
+
+html:not(.dark) [class*="text-white"] {
+  color: #0f172a;
+}
+
+html,
+body,
+body * {
+  transition-property: color, background-color, border-color;
+  transition-duration: 150ms;
+}
+
 /*
  * Issue #145: the fonts next/font loads, wired into Tailwind's theme.
  *
@@ -18,6 +58,11 @@
 
 @layer base {
   body {
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  html.dark body {
     background-color: #080c10;
     color: #f1f5f9;
   }

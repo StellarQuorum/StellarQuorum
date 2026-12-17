@@ -1,7 +1,9 @@
 'use client';
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Scale } from "lucide-react";
+import { Moon, Scale, Sun } from "lucide-react";
+import { useTheme } from "next-themes";
+import { useEffect, useState } from "react";
 import { useWallet } from "./WalletProvider";
 import AccountSwitcher from "./AccountSwitcher";
 import NotificationCenter from "./NotificationCenter";
@@ -10,9 +12,15 @@ import { t } from "@/lib/i18n";
 export default function Navbar() {
   const { address, pending, error, connect } = useWallet();
   const pathname = usePathname();
+  const { resolvedTheme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => setMounted(true), []);
+
+  const toggleTheme = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
 
   return (
-    <nav className="border-b border-[#1a2535] bg-[#080c10]/90 backdrop-blur sticky top-0 z-50">
+    <nav className="border-b border-slate-200 bg-white/90 backdrop-blur sticky top-0 z-50 transition-colors duration-150 dark:border-[#1a2535] dark:bg-[#080c10]/90">
       <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
         <Link href="/" className="flex items-center gap-2 font-bold text-lg text-blue-400 hover:text-blue-300 focus-visible:text-blue-300 transition-colors">
           <Scale size={20} />
@@ -32,6 +40,17 @@ export default function Navbar() {
             Analytics
           </Link>
           <Link href="/settings" className="hover:text-slate-200 hover:underline underline-offset-4 transition-colors">{t("nav.settings")}</Link>
+          {mounted && (
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              title={resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              className="inline-flex size-9 items-center justify-center rounded-md border border-slate-300 text-slate-700 hover:bg-slate-100 transition-colors duration-150 dark:border-[#1e2d40] dark:text-slate-300 dark:hover:bg-[#162032]"
+            >
+              {resolvedTheme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+          )}
           {address ? (
             <>
               <NotificationCenter address={address} />

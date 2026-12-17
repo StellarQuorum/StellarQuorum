@@ -7,6 +7,7 @@ import WalletProvider from "@/components/WalletProvider";
 import { RpcHealthProvider } from "@/lib/rpc-health";
 import { getLocale, t } from "@/lib/i18n";
 import ServiceWorkerRegistration from "@/components/ServiceWorkerRegistration";
+import ThemeProvider from "@/components/ThemeProvider";
 
 /*
  * Issue #145: both faces come from next/font, which downloads them at build
@@ -57,16 +58,19 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html
       lang={getLocale()}
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col bg-[#080c10] text-slate-100">
-        <WalletProvider>
-          <RpcHealthProvider>
-            <Navbar />
-            <main className="flex-1">{children}</main>
-            <Footer />
-          </RpcHealthProvider>
-        </WalletProvider>
-        <ServiceWorkerRegistration />
+      <body className="min-h-full flex flex-col bg-slate-50 text-slate-900 dark:bg-[#080c10] dark:text-slate-100 transition-colors duration-150">
+        <ThemeProvider>
+          <WalletProvider>
+            <RpcHealthProvider>
+              <Navbar />
+              <main className="flex-1">{children}</main>
+              <Footer />
+            </RpcHealthProvider>
+          </WalletProvider>
+          <ServiceWorkerRegistration />
+        </ThemeProvider>
       </body>
     </html>
   );
