@@ -58,26 +58,10 @@ ${items}
       },
     });
   } catch (error) {
-    // On error, return a valid empty feed rather than a 500 — RSS readers
-    // handle empty feeds gracefully, but an error response may stop polling.
-    const { siteUrl } = getEnv();
-    const now = new Date().toUTCString();
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0">
-  <channel>
-    <title>Quorum Governance Proposals</title>
-    <link>${escapeXml(siteUrl)}</link>
-    <description>On-chain governance proposals for the Stellar and Soroban ecosystem</description>
-    <language>en</language>
-    <lastBuildDate>${now}</lastBuildDate>
-  </channel>
-</rss>`;
-
-    return new Response(xml, {
-      status: 200,
+    return new Response('Internal Server Error', {
+      status: 500,
       headers: {
-        'Content-Type': 'application/rss+xml; charset=utf-8',
-        'Cache-Control': 'public, max-age=60, s-maxage=60',
+        'Content-Type': 'text/plain',
       },
     });
   }

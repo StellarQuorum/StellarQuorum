@@ -3,6 +3,7 @@
 import { Calendar } from "lucide-react";
 import type { Proposal } from "@/lib/types";
 import { t } from "@/lib/i18n";
+import { getEnv } from "@/lib/env";
 
 /**
  * "Add to calendar" button for proposal deadlines.
@@ -59,7 +60,8 @@ export default function AddToCalendar({ proposal }: { proposal: Proposal }) {
 function generateIcs(proposal: Proposal): string {
   const now = new Date();
   const votingEnd = new Date(proposal.endTime);
-  
+  const { siteUrl } = getEnv();
+
   // DTSTAMP and DTSTART/DTEND in UTC format: yyyyMMddTHHmmssZ
   const formatIcalDate = (date: Date): string => {
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -68,46 +70,62 @@ function generateIcs(proposal: Proposal): string {
 
   const dtstamp = formatIcalDate(now);
   const votingEndFormatted = formatIcalDate(votingEnd);
-  
+
   // DTEND is 1 hour after DTSTART for the voting deadline event
   const votingEndPlusOne = new Date(votingEnd.getTime() + 60 * 60 * 1000);
   const votingEndPlusOneFormatted = formatIcalDate(votingEndPlusOne);
-  
+
   // Truncate description to 200 chars for calendar apps
   const description = escapeIcal(proposal.description.slice(0, 200) + (proposal.description.length > 200 ? '...' : ''));
   const summary = escapeIcal(`Vote on: ${proposal.title}`);
-  const url = `https://quorum.stellar.org/proposals/${proposal.id}`;
+  const url = `${siteUrl}/proposals/${proposal.id}`;
   
-  let icsContent = `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//StellarQuorum//StellarQuorum//EN
-BEGIN:VEVENT
-UID:${proposal.id}@stellarquorum
-DTSTAMP:${dtstamp}
-DTSTART:${votingEndFormatted}
-DTEND:${votingEndPlusOneFormatted}
-SUMMARY:${summary}
-DESCRIPTION:${description}
-URL:${url}
-END:VEVENT
-`;
+  const foldLine = (line: string): string => {
+    if (line.length <= 75) return line;
+    const lines: string[] = [];
+    let current = line.substring(0, 75);
+    let remaining = line.substring(75);
+    lines.push(current);
+    while (remaining.length > 0) {
+      current = remaining.substring(0, 74);
+      remaining = remaining.substring(74);
+      lines.push(' ' + current);
+    }
+    return lines.join('\r\n');
+  };
 
-  // Add timelock expiry event only for passed/queued proposals
-  // In the UI data model, passed proposals may have been queued on-chain
-  if (proposal.status === 'passed' || proposal.status === 'executed') {
-    // For queued proposals, we'd need timelockExpiry from the chain.
-    // However, the current UI Proposal type doesn't include a timelockExpiry field.
-    // The SDK Proposal has queueLedger, but not the UI Proposal.
-    // Since we can't reliably calculate timelock expiry without additional data,
-    // we'll only include this event when timelock data becomes available.
-    // For now, we document this limitation in the implementation.
-    
-    // TODO: Once the UI Proposal type includes timelockExpiry or we fetch
-    // GovernanceConfig to calculate it from queueLedger, add the second VEVENT here.
+  let icsContent = 'BEGIN:VCALENDAR\r\n';
+  icsContent += 'VERSION:2.0\r\n';
+  icsContent += 'PRODID:-//StellarQuorum//StellarQuorum//EN\r\n';
+  icsContent += 'BEGIN:VEVENT\r\n';
+  icsContent += `UID:${proposal.id}@stellarquorum\r\n`;
+  icsContent += `DTSTAMP:${dtstamp}\r\n`;
+  icsContent += `DTSTART:${votingEndFormatted}\r\n`;
+  icsContent += `DTEND:${votingEndPlusOneFormatted}\r\n`;
+  icsContent += foldLine(`SUMMARY:${summary}`) + '\r\n';
+  icsContent += foldLine(`DESCRIPTION:${description}`) + '\r\n';
+  icsContent += foldLine(`URL:${url}`) + '\r\n';
+  icsContent += 'END:VEVENT\r\n';
+
+  if (proposal.timelockExpiry) {
+    const timelockEnd = new Date(proposal.timelockExpiry);
+    const timelockEndFormatted = formatIcalDate(timelockEnd);
+    const timelockEndPlusOne = new Date(timelockEnd.getTime() + 60 * 60 * 1000);
+    const timelockEndPlusOneFormatted = formatIcalDate(timelockEndPlusOne);
+
+    icsContent += 'BEGIN:VEVENT\r\n';
+    icsContent += `UID:${proposal.id}-timelock@stellarquorum\r\n`;
+    icsContent += `DTSTAMP:${dtstamp}\r\n`;
+    icsContent += `DTSTART:${timelockEndFormatted}\r\n`;
+    icsContent += `DTEND:${timelockEndPlusOneFormatted}\r\n`;
+    icsContent += foldLine(`SUMMARY:${escapeIcal(`Timelock expires: ${proposal.title}`)}`) + '\r\n';
+    icsContent += foldLine(`DESCRIPTION:${escapeIcal('Timelock expiry for queued proposal. Execution window opens.')}`) + '\r\n';
+    icsContent += foldLine(`URL:${url}`) + '\r\n';
+    icsContent += 'END:VEVENT\r\n';
   }
 
   icsContent += 'END:VCALENDAR\r\n';
-  
+
   return icsContent;
 }
 

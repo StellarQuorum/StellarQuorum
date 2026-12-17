@@ -248,6 +248,10 @@ export async function getProposalById(id: string): Promise<Proposal | undefined>
 export function toUiProposal(p: ChainProposal, latestLedger: number, now = Date.now(), conviction?: Proposal["conviction"]): Proposal {
   const ledgerTime = (ledger: number) =>
     new Date(now + (ledger - latestLedger) * SECONDS_PER_LEDGER * 1000).toISOString();
+  const timelockExpiry = p.status.toLowerCase() === 'queued' && p.queueLedger > 0
+    ? ledgerTime(p.queueLedger + p.timelockPeriod)
+    : undefined;
+
   return {
     id: `QIP-${String(p.id).padStart(3, "0")}`,
     title: p.title,
@@ -269,5 +273,6 @@ export function toUiProposal(p: ChainProposal, latestLedger: number, now = Date.
     actions: [],
     votes: [],
     conviction,
+    timelockExpiry,
   };
 }

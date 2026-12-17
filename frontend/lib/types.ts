@@ -39,4 +39,9 @@ export interface Proposal {
   cosponsors?: string[];
   veto?: { guardian: string; reason: string };
   conviction?: { forConviction: bigint; againstConviction: bigint; updatedLedger: number };
+  /**
+   * ISO 8601 timestamp when the timelock expires for queued proposals.
+   * Only populated for proposals in queued status.
+   */
+  timelockExpiry?: string;
 }

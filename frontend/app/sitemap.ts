@@ -11,6 +11,9 @@ const STATIC_ROUTES: readonly { path: string; priority: number; changeFrequency:
   { path: "/", priority: 1, changeFrequency: "daily" },
   { path: "/proposals", priority: 0.9, changeFrequency: "daily" },
   { path: "/create", priority: 0.5, changeFrequency: "monthly" },
+  { path: "/analytics", priority: 0.8, changeFrequency: "daily" },
+  { path: "/delegates", priority: 0.7, changeFrequency: "daily" },
+  { path: "/staking", priority: 0.7, changeFrequency: "daily" },
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
