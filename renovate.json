@@ -3,7 +3,8 @@
 
   "extends": [
     "config:recommended",
-    ":semanticCommits"
+    ":semanticCommits",
+    "helpers:pinGitHubActionDigests"
   ],
 
   "timezone": "UTC",

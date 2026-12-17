@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Deploy Quorum contracts to Stellar testnet, mainnet, or a local network
-# Usage: NETWORK=testnet SOURCE_ACCOUNT=<key alias or G...> bash scripts/deploy.sh
+# Usage: NETWORK=testnet SOURCE_ACCOUNT=<key alias or G...> bash scripts/deploy.sh [--dry-run]
 # Optional: DEPLOY_OUTPUT=path writes the deployed contract IDs to a JSON file.
 set -euo pipefail
+
+DRY_RUN=false
+if [[ "${1:-}" == "--dry-run" ]]; then
+  DRY_RUN=true
+fi
 
 NETWORK="${NETWORK:-testnet}"
 SOURCE_ACCOUNT="${SOURCE_ACCOUNT:?Set SOURCE_ACCOUNT to your Stellar account}"
@@ -13,7 +18,14 @@ case "$NETWORK" in
     PASSPHRASE="${PASSPHRASE:-Test SDF Network ; September 2015}"
     ;;
   mainnet)
-    RPC_URL="${RPC_URL:-https://soroban-rpc.stellar.org}"
+    if [[ -z "${RPC_URL:-}" ]]; then
+      echo "ERROR: NETWORK=mainnet requires RPC_URL to be explicitly set" >&2
+      exit 1
+    fi
+    if [[ -z "${GUARDIAN:-}" ]]; then
+      echo "ERROR: NETWORK=mainnet requires GUARDIAN to be explicitly set" >&2
+      exit 1
+    fi
     PASSPHRASE="${PASSPHRASE:-Public Global Stellar Network ; September 2015}"
     ;;
   local|standalone)
@@ -29,7 +41,6 @@ esac
 INITIAL_SUPPLY="${INITIAL_SUPPLY:-100000000000000}"
 if [[ -z "${GUARDIAN:-}" ]]; then
   GUARDIAN="$SOURCE_ACCOUNT"
-  echo "WARNING: GUARDIAN not set; using deployer ${GUARDIAN} as guardian. Set GUARDIAN explicitly in production." >&2
 fi
 QUORUM_BPS="${QUORUM_BPS:-500}"
 VOTING_PERIOD="${VOTING_PERIOD:-17280}"
@@ -45,46 +56,112 @@ for value_name in INITIAL_SUPPLY QUORUM_BPS VOTING_PERIOD TIMELOCK_PERIOD EXECUT
   fi
 done
 
-echo "Building contracts..."
-(cd contracts && cargo build --target wasm32-unknown-unknown --release 2>&1)
+# Print deployment summary and require confirmation for mainnet
+if [[ "$NETWORK" == "mainnet" ]]; then
+  cat >&2 <<SUMMARY
+========================================
+Deploying to MAINNET
+========================================
+Network:      $NETWORK
+RPC URL:      $RPC_URL
+Source:       $SOURCE_ACCOUNT
+Guardian:     $GUARDIAN
+Token Admin:  $SOURCE_ACCOUNT (will be initialized; move to governance contract post-deployment)
+Initial supply:          $INITIAL_SUPPLY
+Quorum BPS:              $QUORUM_BPS
+Voting period:           $VOTING_PERIOD
+Timelock period:         $TIMELOCK_PERIOD
+Execution grace period:  $EXECUTION_GRACE_PERIOD
+Proposal threshold:      $PROPOSAL_THRESHOLD
+========================================
+SUMMARY
+
+  if [[ "$DRY_RUN" != "true" ]]; then
+    if [[ "${CONFIRM_MAINNET:-}" != "yes" ]]; then
+      echo "To proceed, either:" >&2
+      echo "  1. Type 'yes' to continue" >&2
+      echo "  2. Set CONFIRM_MAINNET=yes and re-run" >&2
+      read -p "Continue? (yes/no): " -r answer
+      if [[ "$answer" != "yes" ]]; then
+        echo "Deployment cancelled." >&2
+        exit 0
+      fi
+    fi
+  fi
+fi
+
+if [[ "$DRY_RUN" == "true" ]]; then
+  echo "[DRY RUN] Would build contracts (skipped in dry-run mode)"
+else
+  echo "Building contracts..."
+  (cd contracts && cargo build --target wasm32-unknown-unknown --release 2>&1)
+fi
 
 WASM_DIR="contracts/target/wasm32-unknown-unknown/release"
 
-echo "Deploying QUORUM token..."
-TOKEN_ID=$(stellar contract deploy \
-  --wasm "$WASM_DIR/quorum_token.wasm" \
-  --source "$SOURCE_ACCOUNT" \
-  --rpc-url "$RPC_URL" \
-  --network-passphrase "$PASSPHRASE")
-echo "  Token: $TOKEN_ID"
+if [[ "$DRY_RUN" == "true" ]]; then
+  echo "[DRY RUN] Would deploy QUORUM token"
+  TOKEN_ID="SAMPLE_TOKEN_ID"
+  echo "[DRY RUN] Would initialize token with:"
+  echo "         --admin $SOURCE_ACCOUNT"
+  echo "         --name Quorum --symbol QUORUM --decimals 7"
+  echo "         --initial_supply $INITIAL_SUPPLY"
 
-stellar contract invoke --id "$TOKEN_ID" --source "$SOURCE_ACCOUNT" \
-  --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" \
-  -- initialize --admin "$SOURCE_ACCOUNT" \
-  --name "Quorum" --symbol "QUORUM" --decimals 7 \
-  --initial_supply "$INITIAL_SUPPLY"
+  echo "[DRY RUN] Would deploy Governance contract"
+  GOV_ID="SAMPLE_GOV_ID"
+  echo "[DRY RUN] Would initialize governance with:"
+  echo "         --admin $SOURCE_ACCOUNT"
+  echo "         --guardian $GUARDIAN"
+  echo "         --token $TOKEN_ID"
+  echo "         --quorum_bps $QUORUM_BPS"
+  echo "         --voting_period $VOTING_PERIOD"
+  echo "         --timelock_period $TIMELOCK_PERIOD"
+  echo "         --execution_grace_period $EXECUTION_GRACE_PERIOD"
+  echo "         --proposal_threshold $PROPOSAL_THRESHOLD"
+else
+  echo "Deploying QUORUM token..."
+  TOKEN_ID=$(stellar contract deploy \
+    --wasm "$WASM_DIR/quorum_token.wasm" \
+    --source "$SOURCE_ACCOUNT" \
+    --rpc-url "$RPC_URL" \
+    --network-passphrase "$PASSPHRASE")
+  echo "  Token: $TOKEN_ID"
 
-echo "Deploying Governance contract..."
-GOV_ID=$(stellar contract deploy \
-  --wasm "$WASM_DIR/quorum_governance.wasm" \
-  --source "$SOURCE_ACCOUNT" \
-  --rpc-url "$RPC_URL" \
-  --network-passphrase "$PASSPHRASE")
-echo "  Governance: $GOV_ID"
+  stellar contract invoke --id "$TOKEN_ID" --source "$SOURCE_ACCOUNT" \
+    --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" \
+    -- initialize --admin "$SOURCE_ACCOUNT" \
+    --name "Quorum" --symbol "QUORUM" --decimals 7 \
+    --initial_supply "$INITIAL_SUPPLY"
 
-stellar contract invoke --id "$GOV_ID" --source "$SOURCE_ACCOUNT" \
-  --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" \
-  -- initialize --admin "$SOURCE_ACCOUNT" \
-  --guardian "$GUARDIAN" \
-  --token "$TOKEN_ID" --quorum_bps "$QUORUM_BPS" \
-  --voting_period "$VOTING_PERIOD" --timelock_period "$TIMELOCK_PERIOD" \
-  --execution_grace_period "$EXECUTION_GRACE_PERIOD" \
-  --proposal_threshold "$PROPOSAL_THRESHOLD"
+  echo "Deploying Governance contract..."
+  GOV_ID=$(stellar contract deploy \
+    --wasm "$WASM_DIR/quorum_governance.wasm" \
+    --source "$SOURCE_ACCOUNT" \
+    --rpc-url "$RPC_URL" \
+    --network-passphrase "$PASSPHRASE")
+  echo "  Governance: $GOV_ID"
 
-echo ""
-echo "Done. Add to your .env.local:"
-echo "NEXT_PUBLIC_GOVERNANCE_CONTRACT_ID=$GOV_ID"
-echo "NEXT_PUBLIC_TOKEN_CONTRACT_ID=$TOKEN_ID"
+  stellar contract invoke --id "$GOV_ID" --source "$SOURCE_ACCOUNT" \
+    --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" \
+    -- initialize --admin "$SOURCE_ACCOUNT" \
+    --guardian "$GUARDIAN" \
+    --token "$TOKEN_ID" --quorum_bps "$QUORUM_BPS" \
+    --voting_period "$VOTING_PERIOD" --timelock_period "$TIMELOCK_PERIOD" \
+    --execution_grace_period "$EXECUTION_GRACE_PERIOD" \
+    --proposal_threshold "$PROPOSAL_THRESHOLD"
+fi
+
+if [[ "$DRY_RUN" == "true" ]]; then
+  echo ""
+  echo "[DRY RUN] Deployment summary:"
+  echo "NEXT_PUBLIC_GOVERNANCE_CONTRACT_ID=$GOV_ID"
+  echo "NEXT_PUBLIC_TOKEN_CONTRACT_ID=$TOKEN_ID"
+else
+  echo ""
+  echo "Done. Add to your .env.local:"
+  echo "NEXT_PUBLIC_GOVERNANCE_CONTRACT_ID=$GOV_ID"
+  echo "NEXT_PUBLIC_TOKEN_CONTRACT_ID=$TOKEN_ID"
+fi
 
 # ---------------------------------------------------------------------------
 # Upgrade an already-deployed governance contract
@@ -114,7 +191,7 @@ echo "NEXT_PUBLIC_TOKEN_CONTRACT_ID=$TOKEN_ID"
 # Note: in production the admin should be the governance contract's own address
 # so no single key can bypass the governance vote to trigger an upgrade.
 
-if [[ -n "${DEPLOY_OUTPUT:-}" ]]; then
+if [[ -n "${DEPLOY_OUTPUT:-}" ]] && [[ "$DRY_RUN" != "true" ]]; then
   cat > "$DEPLOY_OUTPUT" <<JSON
 {
   "network": "$NETWORK",

@@ -178,12 +178,15 @@ jobs:
           fi
           echo "No protected files changed."
 
+      - name: Deployment flag check
+        run: node scripts/check-deploy-flags.mjs
+
   contracts:
     name: Build & Test Contracts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
           targets: wasm32-unknown-unknown
           components: clippy
@@ -207,7 +210,7 @@ jobs:
       # quietly stops helping.
       - name: Cache cargo registry and build
         id: cargo-cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # The cargo workspace lives in contracts/, so that is what gets keyed
           # and pruned. The registry (~/.cargo/registry, ~/.cargo/git) and build
@@ -237,7 +240,7 @@ jobs:
       - name: Run contract tests
         run: cd contracts && cargo test
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@cargo-llvm-cov
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # cargo-llvm-cov
       # Issue #160: measures what the contract test suite actually exercises.
       # Started at 70%; now raised to 75% with improved test coverage.
       # Raise over time as coverage improves.
@@ -252,14 +255,14 @@ jobs:
           name: contracts-coverage-lcov
           path: contracts/lcov.info
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4
         with:
           files: contracts/lcov.info
           flags: contracts
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
       - name: Install cargo-audit
-        uses: taiki-e/install-action@cargo-audit
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # cargo-audit
       # Issue #178: fails the build on any RUSTSEC advisory in
       # contracts/Cargo.lock. Accepted exceptions go in contracts/audit.toml
       # (with a rationale comment), not as a CLI flag here, so they're
@@ -271,7 +274,7 @@ jobs:
       # source outside crates.io. The allowlist is documented in
       # docs/dependency-licenses.md; cargo audit covers known vulnerabilities.
       - name: Install cargo-deny
-        uses: taiki-e/install-action@cargo-deny
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # cargo-deny
       - name: cargo deny (licenses, bans, sources)
         run: cd contracts && cargo deny check licenses bans sources
       # Issue #180: makes "measurable reduction in job duration" checkable from the
