@@ -47,3 +47,12 @@ path = "fuzz_targets/execute.rs"
 test = false
 doc = false
 bench = false
+
+# Issue #663: conviction proposal fuzz target — decay_to(), vote changes and
+# finalize() interactions, including the half-life arithmetic.
+[[bin]]
+name = "conviction"
+path = "fuzz_targets/conviction.rs"
+test = false
+doc = false
+bench = false

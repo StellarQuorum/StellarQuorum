@@ -360,6 +360,10 @@ jobs:
       # documents a client method the spec does not list.
       - name: Client spec is current
         run: cd sdk && npm run spec:check
+      # Issue #665: fail when a contract struct gains or renames a field
+      # without the XDR fixtures and decoders being updated.
+      - name: Struct XDR fixtures are current
+        run: cd sdk && npm run fixtures:check
       # Issue #461: fail CI when a contract function has no SDK wrapper
       - name: SDK wrapper coverage check
         run: |

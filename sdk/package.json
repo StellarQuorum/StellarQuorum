@@ -65,6 +65,8 @@
     "lint": "eslint src test",
     "spec": "node scripts/generate-client-spec.mjs",
     "spec:check": "node scripts/generate-client-spec.mjs --check",
+    "fixtures": "node scripts/generate-xdr-fixtures.mjs",
+    "fixtures:check": "node scripts/generate-xdr-fixtures.mjs --check",
     "bench": "node bench/proposal-list.bench.mjs"
   },
   "dependencies": {

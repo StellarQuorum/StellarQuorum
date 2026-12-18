@@ -1,0 +1,95 @@
+name: Fuzz
+
+# Issue #664: run cargo-fuzz targets on a nightly schedule so regressions are
+# caught before they reach a release, and on demand via workflow_dispatch.
+#
+# Each target gets a short fixed-time run (60 seconds) so the job stays inside
+# a reasonable CI budget. The corpus for every target is uploaded as an
+# artifact; failures (panics, OOMs, timeouts caught by libFuzzer) upload the
+# crash inputs so they can be minimised and committed back to corpus/.
+#
+# cargo-fuzz requires a nightly toolchain and builds with ASan; the job
+# therefore runs on a separate workflow rather than inside ci.yml, where the
+# stable toolchain is used for the contracts job.
+
+on:
+  schedule:
+    # 02:00 UTC every day — off-peak to avoid contention with PR CI.
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      run_seconds:
+        description: "Seconds to run each target (default 60)"
+        required: false
+        default: "60"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: "cargo-fuzz (${{ matrix.target }})"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [vote, finalize, execute, conviction]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # cargo-fuzz requires a nightly toolchain with the fuzzer component.
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Cache cargo registry and build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: contracts/fuzz
+          key: cargo-fuzz-${{ matrix.target }}-${{ hashFiles('contracts/fuzz/Cargo.lock') }}
+          cache-on-failure: true
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+
+      - name: Run ${{ matrix.target }} for ${{ inputs.run_seconds || 60 }}s
+        working-directory: contracts/fuzz
+        run: |
+          RUN_SECONDS="${{ inputs.run_seconds || 60 }}"
+          cargo fuzz run "${{ matrix.target }}" \
+            "corpus/${{ matrix.target }}" \
+            -- -max_total_time="$RUN_SECONDS" -print_final_stats=1
+        # libFuzzer exits 0 on timeout; a non-zero exit means a crash was found.
+        continue-on-error: true
+        id: fuzz_run
+
+      # Upload crash inputs so they can be minimised and added to corpus/.
+      - name: Upload crash artifacts
+        if: steps.fuzz_run.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crash-${{ matrix.target }}-${{ github.run_id }}
+          path: |
+            contracts/fuzz/artifacts/${{ matrix.target }}/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # Fail the job after uploading the crashes so the matrix marks red.
+      - name: Fail on crash
+        if: steps.fuzz_run.outcome == 'failure'
+        run: |
+          echo "::error::cargo-fuzz found a crash in target '${{ matrix.target }}'."
+          echo "Download the artifact 'fuzz-crash-${{ matrix.target }}-${{ github.run_id }}' and minimise with:"
+          echo "  cargo fuzz tmin ${{ matrix.target }} <crash-input>"
+          exit 1
+
+      # Upload the updated corpus so new coverage is not lost between runs.
+      - name: Upload corpus
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          path: contracts/fuzz/corpus/${{ matrix.target }}/
+          if-no-files-found: ignore
+          retention-days: 7
