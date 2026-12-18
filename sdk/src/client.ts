@@ -999,6 +999,40 @@ export class QuorumClient {
   }
 
   /**
+   * Builds signable XDR for `update_config(caller, new_quorum_bps, new_voting_period, new_timelock)`.
+   *
+   * Updates governance parameters after deployment. `caller` must be the admin
+   * and must authorize the transaction. Each field is optional; omitted values
+   * are encoded as `Void` and leave the current on-chain setting unchanged.
+   * At least one value must be provided.
+   *
+   * Contract bounds and errors:
+   * - `quorumBps` must be between 1 and 10_000 (`InvalidQuorumBps`, `MinimumQuorumRequired`).
+   * - `votingPeriod` must be at least 100 ledgers (`InvalidVotingPeriod`).
+   * - `timelockPeriod` must be at least 1 ledger (`MinimumTimelockRequired`).
+   *
+   * @throws {Error} when no config value is provided.
+   * @throws {GovernanceContractError} for Unauthorized or other contract errors.
+   */
+  async buildUpdateConfig(
+    caller: string,
+    config: { quorumBps?: number; votingPeriod?: number; timelockPeriod?: number },
+    source?: string,
+  ): Promise<string> {
+    if (config.quorumBps === undefined && config.votingPeriod === undefined && config.timelockPeriod === undefined) {
+      throw new Error('buildUpdateConfig requires at least one of quorumBps, votingPeriod, or timelockPeriod');
+    }
+    return this.buildGovernanceTransaction(
+      source ?? caller,
+      'update_config',
+      new Address(caller).toScVal(),
+      config.quorumBps !== undefined ? nativeToScVal(config.quorumBps, { type: 'u32' }) : xdr.ScVal.scvVoid(),
+      config.votingPeriod !== undefined ? nativeToScVal(config.votingPeriod, { type: 'u32' }) : xdr.ScVal.scvVoid(),
+      config.timelockPeriod !== undefined ? nativeToScVal(config.timelockPeriod, { type: 'u32' }) : xdr.ScVal.scvVoid(),
+    );
+  }
+
+  /**
    * Builds signable XDR for `vote(voter, proposal_id, support)` (issue #114).
    *
    * Casts a vote on an active proposal. `support` is `0` (Against), `1` (For),
