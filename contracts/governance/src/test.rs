@@ -3215,6 +3215,35 @@ fn get_proposals_by_proposer_multiple_proposals() {
     }
 }
 
+#[test]
+fn get_proposals_by_proposer_caps_limit_at_max_page_size() {
+    let env = Env::default();
+    let (_, _, governance_id) = deploy(&env, 1_000_000, QUORUM_BPS);
+    let governance = GovernanceContractClient::new(&env, &governance_id);
+    let proposer = Address::generate(&env);
+
+    // Create more proposals than MAX_PAGE_SIZE (100) from the same proposer.
+    for i in 1..=105 {
+        governance.create_proposal(
+            &proposer,
+            &String::from_str(&env, &std::format!("Proposal {}", i)),
+            &String::from_str(&env, "Description"),
+            &String::from_str(&env, ""),
+        );
+    }
+
+    // An unbounded limit is clamped to MAX_PAGE_SIZE.
+    let proposals = governance.get_proposals_by_proposer(&proposer, &None, &Some(u32::MAX));
+    assert_eq!(proposals.len(), 100);
+    assert_eq!(proposals.get(0).unwrap().id, 1);
+    assert_eq!(proposals.get(99).unwrap().id, 100);
+
+    // The remaining proposals are still reachable via pagination.
+    let rest = governance.get_proposals_by_proposer(&proposer, &Some(101), &Some(u32::MAX));
+    assert_eq!(rest.len(), 5);
+    assert_eq!(rest.get(0).unwrap().id, 101);
+}
+
 // ============================================================================
 // Tests for Issue #78: Add view returning whether proposal reached quorum
 // ============================================================================
