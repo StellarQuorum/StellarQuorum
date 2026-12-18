@@ -47,18 +47,12 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // Cache successful responses
-        if (response.ok) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
+        // Don't cache navigation responses; routes handle their own caching
         return response;
       })
       .catch(() => {
-        // Network failed: try cache, then fallback to offline page
-        return caches.match(event.request).then((cached) => {
-          return cached || caches.match(OFFLINE_URL);
-        });
+        // Network failed: fallback to offline page
+        return caches.match(OFFLINE_URL);
       })
   );
 });

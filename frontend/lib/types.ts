@@ -1,5 +1,6 @@
 export type ProposalStatus = 'active' | 'passed' | 'failed' | 'pending' | 'queued' | 'executed' | 'cancelled' | 'vetoed' | 'expired';
 export type VoteChoice = 'for' | 'against' | 'abstain';
+export type ProposalKind = 'Signaling' | 'Executable';
 
 export interface Vote {
   voter: string;
@@ -14,6 +15,13 @@ export interface ProposalAction {
   functionName: string;
   args?: unknown[];
   allowed?: boolean;
+}
+
+export type DepositStatus = 'held' | 'refunded' | 'forfeited';
+
+export interface Deposit {
+  amount: number;
+  status: DepositStatus;
 }
 
 export interface Proposal {
@@ -37,6 +45,10 @@ export interface Proposal {
   votes: Vote[];
   category: string;
   cosponsors?: string[];
+  metadataUri?: string;
   veto?: { guardian: string; reason: string };
   conviction?: { forConviction: bigint; againstConviction: bigint; updatedLedger: number };
+  kind: ProposalKind;
+  hasConvictionVoting?: boolean;
+  deposit?: Deposit;
 }

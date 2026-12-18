@@ -2,8 +2,9 @@
 // PROPOSALS fixture below is served instead when USE_FIXTURE is on, so the UI
 // runs locally without a deployment. See "Frontend data source" in the README.
 import type { Proposal as ChainProposal } from "@quorum/sdk";
-import type { Proposal, ProposalStatus } from "./types";
+import type { Proposal, ProposalStatus, Vote, VoteChoice } from "./types";
 import { USE_FIXTURE, createQuorumClient } from "./config";
+import { nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 
 /** Average Stellar ledger close time, used to estimate voting window dates. */
 const SECONDS_PER_LEDGER = 5;
@@ -211,6 +212,50 @@ export async function getProposals(): Promise<Proposal[]> {
   return proposals.map(p => toUiProposal(p, latestLedger)).reverse();
 }
 
+async function fetchProposalVotes(
+  client: Awaited<ReturnType<typeof createQuorumClient>>,
+  proposal: ChainProposal,
+): Promise<Vote[]> {
+  if (!proposal || proposal.endLedger === 0) return [];
+  try {
+    const voteTopic = nativeToScVal("vote_cast", { type: "symbol" }).toXDR("base64");
+    const proposalTopic = nativeToScVal(proposal.id, { type: "u64" }).toXDR("base64");
+    const events = await (client as any).server.getEvents({
+      startLedger: proposal.startLedger,
+      endLedger: proposal.endLedger,
+      limit: 200,
+      filters: [{
+        type: "contract",
+        contractIds: [(client as any).config.governanceContractId],
+        topics: [[voteTopic, proposalTopic]],
+      }],
+    });
+    if (!events?.events) return [];
+    return events.events
+      .map((event: any) => {
+        try {
+          const payload = scValToNative(event.payload.value);
+          if (!payload || typeof payload !== "object") return null;
+          const voter = (payload as any).voter || "Unknown";
+          const support = (payload as any).support ?? 0;
+          const votingPower = Number((payload as any).votingPower ?? 0);
+          const supportMap: Record<number, VoteChoice> = { 0: "against", 1: "for", 2: "abstain" };
+          return {
+            voter,
+            choice: supportMap[support] ?? "for",
+            weight: votingPower,
+            timestamp: new Date().toISOString(),
+          };
+        } catch {
+          return null;
+        }
+      })
+      .filter((v: Vote | null) => v !== null);
+  } catch {
+    return [];
+  }
+}
+
 export async function getProposalById(id: string): Promise<Proposal | undefined> {
   if (USE_FIXTURE) return PROPOSALS.find(p => p.id === id);
   const match = /^QIP-(\d+)$/.exec(id);
@@ -218,10 +263,11 @@ export async function getProposalById(id: string): Promise<Proposal | undefined>
   const client = await createQuorumClient();
   const [proposal, latestLedger] = await Promise.all([client.getProposal(BigInt(match[1])), client.getLatestLedger()]);
   if (!proposal) return undefined;
-  const [actions, cosponsors, conviction] = await Promise.all([
+  const [actions, cosponsors, conviction, votes] = await Promise.all([
     client.getProposalActions(proposal.id),
     client.getCosponsors(proposal.id),
     client.getConviction(proposal.id),
+    fetchProposalVotes(client, proposal),
   ]);
   const actionStates = await Promise.all(actions.map(async action => ({
     description: `${action.functionName} call`,
@@ -234,6 +280,7 @@ export async function getProposalById(id: string): Promise<Proposal | undefined>
     ...toUiProposal(proposal, latestLedger, Date.now(), conviction ?? undefined),
     actions: actionStates,
     cosponsors,
+    votes,
   };
   if (proposal.status !== "Vetoed") return uiProposal;
   const veto = await client.getProposalVetoEvent(proposal.id);
@@ -266,8 +313,10 @@ export function toUiProposal(p: ChainProposal, latestLedger: number, now = Date.
     abstainVotes: Number(p.abstainVotes),
     quorumRequired: Number(p.quorumRequired),
     category: "General",
+    kind: p.kind,
     actions: [],
     votes: [],
+    metadataUri: p.metadataUri || undefined,
     conviction,
   };
 }
