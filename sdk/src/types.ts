@@ -105,6 +105,7 @@ export interface QuorumClientConfig {
 export type ReadMethod =
   | 'getProposal' | 'getProposalCount' | 'getConfig' | 'getVote'
   | 'getLatestLedger' | 'getVotingPower' | 'getBalance' | 'getTokenDecimals'
+  | 'getVoteWeight' | 'getProposalSummaries'
   | 'balance' | 'getPastBalance' | 'allowance' | 'totalSupply'
   | 'getProposalsByProposer' | 'getPastTotalSupply'
   | 'lockedBalance' | 'spendableBalance' | 'getProposalActions' | 'getCosponsors'
@@ -179,4 +180,19 @@ export interface GovernanceStats {
   cancelledProposals: number;
   expiredProposals: number;
   vetoedProposals: number;
+}
+
+export interface ProposalSummary {
+  id: bigint;
+  proposer: string;
+  title: string;
+  forVotes: bigint;
+  againstVotes: bigint;
+  abstainVotes: bigint;
+  snapshotLedger: number;
+  startLedger: number;
+  endLedger: number;
+  queueLedger: number;
+  status: ProposalStatus;
+  kind: ProposalKind;
 }

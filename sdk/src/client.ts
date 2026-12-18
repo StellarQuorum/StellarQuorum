@@ -1,5 +1,5 @@
 import { rpc, Contract, Transaction, TransactionBuilder, BASE_FEE, nativeToScVal, scValToNative, Address, Account, xdr } from '@stellar/stellar-sdk';
-import type { Proposal, ProposalAction, StakeInfo, ConvictionTally, GovernanceConfig, ContractVersions, QuorumClientConfig, VoteSupport, GetProposalsOptions, ProposalStatus, ProposalPhase, TransactionConfirmationOptions, WaitForStatusOptions, FeeEstimate, ReadMethod, ReadOptions, GovernanceStats } from './types.js';
+import type { Proposal, ProposalAction, StakeInfo, ConvictionTally, GovernanceConfig, ContractVersions, QuorumClientConfig, VoteSupport, GetProposalsOptions, ProposalStatus, ProposalPhase, TransactionConfirmationOptions, WaitForStatusOptions, FeeEstimate, ReadMethod, ReadOptions, GovernanceStats, ProposalSummary } from './types.js';
 import { ReadCache } from './cache.js';
 import { SimulationBatcher, postSimulationBatch } from './batch.js';
 import { GovernanceContractError, GOVERNANCE_ERROR_MESSAGES, GovernanceError, governanceErrorFromCode, parseGovernanceError, RpcTimeoutError, TransactionFailedError, contractErrorCode } from './errors.js';
@@ -391,6 +391,57 @@ export class QuorumClient {
       );
       // The contract returns Option<u32>; None decodes to null/undefined.
       return support === null || support === undefined ? null : (support as VoteSupport);
+    });
+  }
+
+  /**
+   * The weight a vote was counted with, or `null` if the voter has not voted.
+   *
+   * @param proposalId Proposal to look up.
+   * @param voter Stellar address of the voter.
+   * @returns The vote weight as bigint, or `null` if no vote was cast.
+   * @example
+   * const weight = await client.getVoteWeight(7n, voter);
+   * if (weight) showUser(`You voted For with ${Number(weight)} QUORUM`);
+   */
+  async getVoteWeight(proposalId: bigint, voter: string, options?: ReadOptions): Promise<bigint | null> {
+    return this.cache.read('getVoteWeight', [proposalId, voter], options, async () => {
+      const raw = await this.simulate<bigint | null>('get_vote_weight',
+        nativeToScVal(proposalId, { type: 'u64' }),
+        new Address(voter).toScVal(),
+      );
+      return raw ?? null;
+    });
+  }
+
+  /**
+   * Lightweight proposal summaries omitting description and metadata_uri
+   * (issue #429). The cheap way to render list screens without 10 KB descriptions.
+   *
+   * @param listOptions.offset number of oldest proposals to skip (default 0).
+   * @param listOptions.limit max proposals to return (default MAX_PROPOSALS_PER_CALL=100).
+   * @param options ReadOptions for caching/bypass.
+   * @returns Page of ProposalSummary objects (without description/metadata_uri).
+   * @example
+   * const summaries = await client.getProposalSummaries({ offset: 0, limit: 20 });
+   */
+  async getProposalSummaries(listOptions?: { offset?: number; limit?: number }, options?: ReadOptions): Promise<ProposalSummary[]> {
+    const offset = listOptions?.offset ?? 0;
+    const limit = listOptions?.limit ?? MAX_PROPOSALS_PER_CALL;
+    if (!Number.isInteger(offset) || offset < 0) {
+      throw new Error(`Invalid offset ${String(offset)}: must be a non-negative integer`);
+    }
+    if (!Number.isInteger(limit) || limit < 0) {
+      throw new Error(`Invalid limit ${String(limit)}: must be a non-negative integer`);
+    }
+    if (limit === 0) return [];
+
+    return this.cache.read('getProposalSummaries', [offset, limit], options, async () => {
+      const raw = await this.simulate<RawProposalSummary[]>('get_proposal_summaries',
+        nativeToScVal(BigInt(offset + 1), { type: 'u64' }),
+        nativeToScVal(limit, { type: 'u32' }),
+      );
+      return raw.map(decodeProposalSummary);
     });
   }
 
@@ -1399,6 +1450,38 @@ interface RawConvictionTally {
   for_conviction: bigint;
   against_conviction: bigint;
   updated_ledger: number;
+}
+
+interface RawProposalSummary {
+  id: bigint;
+  proposer: string;
+  title: string;
+  for_votes: bigint;
+  against_votes: bigint;
+  abstain_votes: bigint;
+  snapshot_ledger: number;
+  start_ledger: number;
+  end_ledger: number;
+  queue_ledger: number;
+  status: [string];
+  kind?: [string];
+}
+
+function decodeProposalSummary(raw: RawProposalSummary): ProposalSummary {
+  return {
+    id: raw.id,
+    proposer: raw.proposer,
+    title: raw.title,
+    forVotes: raw.for_votes,
+    againstVotes: raw.against_votes,
+    abstainVotes: raw.abstain_votes,
+    snapshotLedger: raw.snapshot_ledger,
+    startLedger: raw.start_ledger,
+    endLedger: raw.end_ledger,
+    queueLedger: raw.queue_ledger,
+    status: decodeStatus(raw.status),
+    kind: raw.kind ? decodeKind(raw.kind) : 'Executable',
+  };
 }
 
 function decodeConvictionTally(raw: RawConvictionTally): ConvictionTally {
