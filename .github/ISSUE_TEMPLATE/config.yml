@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/StellarQuorum/StellarQuorum/security/advisories/new
+    about: Do not describe a suspected vulnerability in a public issue. Report it through GitHub private vulnerability reporting instead. See SECURITY.md for scope and what to expect.
+  - name: Security policy and bug bounty
+    url: https://github.com/StellarQuorum/StellarQuorum/blob/main/SECURITY.md
+    about: Read SECURITY.md and BUG_BOUNTY.md for the reporting process, scope, and reward eligibility before reporting.
+  - name: Questions and help
+    url: https://github.com/StellarQuorum/StellarQuorum/blob/main/docs/faq.md
+    about: Check the FAQ in docs/faq.md first. If your question is not answered there, open an issue using a template below.
