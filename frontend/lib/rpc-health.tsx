@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState, useCallback, ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, ReactNode } from 'react';
 
 /**
  * Time threshold (in milliseconds) after which the RPC is considered stale.
@@ -40,12 +40,19 @@ export function RpcHealthProvider({ children }: { children: ReactNode }) {
     setLastLatencyMs(latencyMs);
     if (ledger !== undefined) {
       setLastLedger(ledger);
-      // Estimate ledger lag: Stellar produces ~1 ledger every 5 seconds
-      // Lag = (time since read / 5000ms) ≈ ledgers behind
-      const estimatedLag = Math.floor((Date.now() - now) / 5000);
-      setLedgerLag(estimatedLag);
+      setLedgerLag(0);
     }
   }, []);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (lastSuccessfulRead !== null) {
+        const lag = Math.floor((Date.now() - lastSuccessfulRead) / 5000);
+        setLedgerLag(lag);
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [lastSuccessfulRead]);
 
   const isStale = lastSuccessfulRead === null
     ? false

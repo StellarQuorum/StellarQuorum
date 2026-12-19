@@ -57,10 +57,10 @@ export async function getProposalSupplies(proposals: Proposal[]): Promise<Record
   const snapshotLedgers = [...new Set(proposals.map(proposal => proposal.snapshotLedger))];
   const supplies = await Promise.all(snapshotLedgers.map(async ledger => {
     const rawSupply = await client.getPastTotalSupply(ledger);
-    if (rawSupply > BigInt(Number.MAX_SAFE_INTEGER)) {
-      throw new RangeError(`Token supply at snapshot ledger ${ledger} exceeds the supported analytics range`);
-    }
-    return [ledger, Number(rawSupply)] as const;
+    const supply = rawSupply > BigInt(Number.MAX_SAFE_INTEGER)
+      ? Number.MAX_SAFE_INTEGER
+      : Number(rawSupply);
+    return [ledger, supply] as const;
   }));
   const suppliesByLedger = new Map(supplies);
 

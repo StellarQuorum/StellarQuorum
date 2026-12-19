@@ -5,7 +5,7 @@ import { calculateAnalytics, getProposalSupplies } from "@/lib/analytics";
 import { getProposals } from "@/lib/proposals";
 import { formatNumber } from "@/lib/i18n";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (

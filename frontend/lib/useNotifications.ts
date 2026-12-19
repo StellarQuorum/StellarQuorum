@@ -41,7 +41,7 @@ export function useNotifications(address: string | null): UseNotifications {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    const fetchProposals = async () => {
       try {
         const response = await fetch("/api/proposals", { cache: "no-store" });
         if (!response.ok) return;
@@ -50,9 +50,12 @@ export function useNotifications(address: string | null): UseNotifications {
       } catch {
         // Offline or no fetch available: notifications simply stay empty.
       }
-    })();
+    };
+    fetchProposals();
+    const interval = setInterval(fetchProposals, 30000);
     return () => {
       cancelled = true;
+      clearInterval(interval);
     };
   }, []);
 
