@@ -54,6 +54,30 @@
       "returns": "Promise<ProposalVetoedEvent | null>"
     },
     {
+      "name": "getDelegationEvents",
+      "parameters": [
+        {
+          "name": "address",
+          "type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Promise<Array<DelegatedEvent & { ledger: number }>>"
+    },
+    {
+      "name": "getDelegationHistory",
+      "parameters": [
+        {
+          "name": "address",
+          "type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Promise<DelegationHistory<DelegatedEvent & { ledger: number }>>"
+    },
+    {
       "name": "getProposalCount",
       "parameters": [
         {
@@ -148,6 +172,30 @@
         }
       ],
       "returns": "Promise<string>"
+    },
+    {
+      "name": "getPastVotes",
+      "parameters": [
+        {
+          "name": "holder",
+          "type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "ledger",
+          "type": "number",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "options",
+          "type": "ReadOptions",
+          "optional": true,
+          "rest": false
+        }
+      ],
+      "returns": "Promise<bigint>"
     },
     {
       "name": "getBalance",
@@ -519,7 +567,7 @@
         },
         {
           "name": "source",
-          "type": "string",
+          "type": "string | BuildOptions",
           "optional": true,
           "rest": false
         }
@@ -561,7 +609,7 @@
         },
         {
           "name": "source",
-          "type": "string",
+          "type": "string | BuildOptions",
           "optional": true,
           "rest": false
         }
@@ -597,7 +645,61 @@
         },
         {
           "name": "source",
+          "type": "string | BuildOptions",
+          "optional": true,
+          "rest": false
+        }
+      ],
+      "returns": "Promise<string>"
+    },
+    {
+      "name": "buildVeto",
+      "parameters": [
+        {
+          "name": "guardian",
           "type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "proposalId",
+          "type": "bigint",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "reason",
+          "type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "source",
+          "type": "string | BuildOptions",
+          "optional": true,
+          "rest": false
+        }
+      ],
+      "returns": "Promise<string>"
+    },
+    {
+      "name": "buildUpdateGuardian",
+      "parameters": [
+        {
+          "name": "guardian",
+          "type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "newGuardian",
+          "type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "source",
+          "type": "string | BuildOptions",
           "optional": true,
           "rest": false
         }
@@ -627,7 +729,7 @@
         },
         {
           "name": "source",
-          "type": "string",
+          "type": "string | BuildOptions",
           "optional": true,
           "rest": false
         }
@@ -651,7 +753,7 @@
         },
         {
           "name": "source",
-          "type": "string",
+          "type": "string | BuildOptions",
           "optional": true,
           "rest": false
         }
@@ -669,7 +771,7 @@
         },
         {
           "name": "source",
-          "type": "string",
+          "type": "string | BuildOptions",
           "optional": true,
           "rest": false
         }
@@ -690,6 +792,12 @@
           "type": "bigint",
           "optional": false,
           "rest": false
+        },
+        {
+          "name": "options",
+          "type": "BuildOptions",
+          "optional": true,
+          "rest": false
         }
       ],
       "returns": "Promise<string>"
@@ -707,6 +815,12 @@
           "name": "proposalId",
           "type": "bigint",
           "optional": false,
+          "rest": false
+        },
+        {
+          "name": "options",
+          "type": "BuildOptions",
+          "optional": true,
           "rest": false
         }
       ],
@@ -729,7 +843,7 @@
         },
         {
           "name": "source",
-          "type": "string",
+          "type": "string | BuildOptions",
           "optional": true,
           "rest": false
         }
@@ -750,6 +864,12 @@
           "type": "bigint",
           "optional": false,
           "rest": false
+        },
+        {
+          "name": "options",
+          "type": "BuildOptions",
+          "optional": true,
+          "rest": false
         }
       ],
       "returns": "Promise<string>"
@@ -767,6 +887,12 @@
           "name": "proposalId",
           "type": "bigint",
           "optional": false,
+          "rest": false
+        },
+        {
+          "name": "options",
+          "type": "BuildOptions",
+          "optional": true,
           "rest": false
         }
       ],
@@ -795,7 +921,7 @@
         },
         {
           "name": "source",
-          "type": "string",
+          "type": "string | BuildOptions",
           "optional": true,
           "rest": false
         }
@@ -831,7 +957,7 @@
         },
         {
           "name": "source",
-          "type": "string",
+          "type": "string | BuildOptions",
           "optional": true,
           "rest": false
         }
@@ -867,7 +993,7 @@
         },
         {
           "name": "source",
-          "type": "string",
+          "type": "string | BuildOptions",
           "optional": true,
           "rest": false
         }
@@ -897,7 +1023,7 @@
         },
         {
           "name": "source",
-          "type": "string",
+          "type": "string | BuildOptions",
           "optional": true,
           "rest": false
         }
@@ -915,7 +1041,7 @@
         },
         {
           "name": "source",
-          "type": "string",
+          "type": "string | BuildOptions",
           "optional": true,
           "rest": false
         }
@@ -1016,7 +1142,7 @@
           "rest": false
         }
       ],
-      "returns": "Promise<string>"
+      "returns": "Promise<ProposalPhase>"
     },
     {
       "name": "getQuorumProgress",
@@ -1104,7 +1230,10 @@
       "ProposerOnCooldown": 33,
       "VotingNotStarted": 34,
       "TooManyActions": 35,
-      "ActionFailed": 36
+      "ActionFailed": 36,
+      "TokenDelegationFailed": 37,
+      "ActionAddedAfterVotingStarted": 38,
+      "InvalidVotingPeriod": 39
     },
     "TokenError": {
       "AlreadyInitialized": 1,
@@ -1119,6 +1248,7 @@
       "NotStaked": 12,
       "AlreadyStaked": 11,
       "LockNotExpired": 13,
+      "NotInitialized": 14,
       "InvalidDuration": 10
     }
   }

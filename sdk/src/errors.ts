@@ -133,6 +133,23 @@ export class RpcTimeoutError extends Error {
   }
 }
 
+/**
+ * The RPC answered `TRY_AGAIN_LATER` to every submission (#599): the
+ * transaction was not accepted, usually because of surge pricing. Retry
+ * later or rebuild with a higher inclusion fee.
+ */
+export class TransactionRetryLaterError extends Error {
+  readonly transactionHash: string;
+  readonly attempts: number;
+
+  constructor(hash: string, attempts: number) {
+    super(`The network asked to retry transaction ${hash} later (${attempts} attempts). Try again, or raise the inclusion fee.`);
+    this.name = 'TransactionRetryLaterError';
+    this.transactionHash = hash;
+    this.attempts = attempts;
+  }
+}
+
 export class TransactionFailedError extends Error {
   readonly transactionHash: string;
   readonly contractErrorCode?: number;

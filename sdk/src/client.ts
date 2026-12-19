@@ -1,8 +1,8 @@
 import { rpc, Contract, Transaction, TransactionBuilder, BASE_FEE, nativeToScVal, scValToNative, Address, Account, xdr } from '@stellar/stellar-sdk';
-import type { Proposal, ProposalAction, StakeInfo, ConvictionTally, GovernanceConfig, ContractVersions, QuorumClientConfig, VoteSupport, GetProposalsOptions, ProposalStatus, ProposalPhase, TransactionConfirmationOptions, WaitForStatusOptions, FeeEstimate, ReadMethod, ReadOptions, GovernanceStats } from './types.js';
+import type { Proposal, ProposalAction, StakeInfo, ConvictionTally, GovernanceConfig, ContractVersions, QuorumClientConfig, VoteSupport, GetProposalsOptions, ProposalStatus, ProposalPhase, TransactionConfirmationOptions, WaitForStatusOptions, FeeEstimate, BuildOptions, DelegationHistory, ReadMethod, ReadOptions, GovernanceStats } from './types.js';
 import { ReadCache } from './cache.js';
 import { SimulationBatcher, postSimulationBatch } from './batch.js';
-import { GovernanceContractError, GOVERNANCE_ERROR_MESSAGES, GovernanceError, governanceErrorFromCode, parseGovernanceError, RpcTimeoutError, TransactionFailedError, contractErrorCode } from './errors.js';
+import { GovernanceContractError, GOVERNANCE_ERROR_MESSAGES, GovernanceError, governanceErrorFromCode, parseGovernanceError, RpcTimeoutError, TransactionFailedError, TransactionRetryLaterError, contractErrorCode } from './errors.js';
 import { decodeEvent } from './events.js';
 import type { DelegatedEvent, ProposalVetoedEvent } from './events.js';
 
@@ -53,6 +53,10 @@ export const DEFAULT_RETRY_BASE_DELAY_MS = 100;
 export const DEFAULT_RETRY_JITTER_MS = 50;
 export const DEFAULT_POLL_INTERVAL_MS = 1_000;
 export const DEFAULT_CONFIRMATION_TIMEOUT_MS = 60_000;
+export const DEFAULT_TIMEOUT_SECONDS = 30;
+export const DEFAULT_SUBMIT_RETRY_ATTEMPTS = 3;
+/** Most `getEvents` pages read by one delegation history call. */
+export const MAX_DELEGATION_EVENT_PAGES = 50;
 
 /** SDK 0.2.x is built against the 0.1.x governance and token ABIs. */
 export const SUPPORTED_CONTRACT_VERSION_RANGE = '>=0.1.0 <0.2.0';
@@ -163,6 +167,11 @@ export class QuorumClient {
   private getProposalsSupported: boolean | undefined;
 
   constructor(config: QuorumClientConfig) {
+    if (!config.rpcUrl) {
+      throw new Error(
+        'QuorumClient needs an rpcUrl. TESTNET includes one; for mainnet, choose a Soroban RPC provider and pass its URL as rpcUrl (SDF does not run a public mainnet RPC).',
+      );
+    }
     this.config = config;
     this.cache = new ReadCache(config.cache);
     if (config.batchSimulation) {
@@ -239,24 +248,49 @@ export class QuorumClient {
 
   /** Recent on-chain delegation changes for an address (Soroban's retained event window). */
   async getDelegationEvents(address: string): Promise<Array<DelegatedEvent & { ledger: number }>> {
+    return (await this.getDelegationHistory(address)).events;
+  }
+
+  /**
+   * Delegation changes for an address, with the ledger window searched (#596).
+   *
+   * Reads `delegated` events from the governance contract and from the token,
+   * since holders may call `token.delegate()` directly. A call through the
+   * governance facade emits from both, so the pair is counted once. Pages
+   * through the RPC cursor until the window ends.
+   */
+  async getDelegationHistory(address: string): Promise<DelegationHistory<DelegatedEvent & { ledger: number }>> {
     const latestLedger = await this.getLatestLedger();
     const startLedger = Math.max(1, latestLedger - 120_960);
     const topic = nativeToScVal('delegated', { type: 'symbol' }).toXDR('base64');
     const delegatorTopic = new Address(address).toScVal().toXDR('base64');
-    const response = await this.read('getDelegationEvents', () => this.server.getEvents({
-      startLedger,
-      endLedger: latestLedger,
-      limit: 1000,
-      filters: [{ type: 'contract', contractIds: [this.config.governanceContractId], topics: [[topic, delegatorTopic]] }],
-    }));
+    const contractIds = [this.config.governanceContractId];
+    if (this.config.tokenContractId) contractIds.push(this.config.tokenContractId);
+    const filters: rpc.Api.EventFilter[] = [{ type: 'contract', contractIds, topics: [[topic, delegatorTopic]] }];
+    const limit = 1000;
+
     const events: Array<DelegatedEvent & { ledger: number }> = [];
-    for (const event of response.events) {
-      const decoded = decodeEvent(event);
-      if (decoded?.type === 'delegated' && decoded.delegator === address) {
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < MAX_DELEGATION_EVENT_PAGES; page++) {
+      const request: rpc.Server.GetEventsRequest = cursor
+        ? { cursor, limit, filters }
+        : { startLedger, endLedger: latestLedger, limit, filters };
+      const response = await this.read('getDelegationEvents', () => this.server.getEvents(request));
+      for (const event of response.events) {
+        if (Number(event.ledger) > latestLedger) continue;
+        const decoded = decodeEvent(event);
+        if (decoded?.type !== 'delegated' || decoded.delegator !== address) continue;
+        const key = `${event.txHash ?? event.id}:${decoded.delegator}:${decoded.delegatee}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
         events.push({ ...decoded, ledger: Number(event.ledger) });
       }
+      const last = response.events[response.events.length - 1];
+      if (response.events.length < limit || !response.cursor || (last && Number(last.ledger) >= latestLedger)) break;
+      cursor = response.cursor;
     }
-    return events.sort((a, b) => b.ledger - a.ledger);
+    return { events: events.sort((a, b) => b.ledger - a.ledger), startLedger, endLedger: latestLedger };
   }
 
   async getProposalCount(options?: ReadOptions): Promise<bigint> {
@@ -730,7 +764,17 @@ export class QuorumClient {
   /** Submit already-signed XDR once, then poll until the network confirms it. */
   async submitAndWait(signedXdr: string, options?: TransactionConfirmationOptions): Promise<rpc.Api.GetSuccessfulTransactionResponse> {
     const transaction = TransactionBuilder.fromXDR(signedXdr, this.config.networkPassphrase);
-    const submitted = await this.withTimeout('sendTransaction', this.server.sendTransaction(transaction));
+    // TRY_AGAIN_LATER means the RPC did not accept the transaction, so there
+    // is nothing to poll for: resubmit with backoff, then give up with a typed
+    // error. DUPLICATE means it was already accepted, so polling continues.
+    const retries = this.config.submitRetryAttempts ?? DEFAULT_SUBMIT_RETRY_ATTEMPTS;
+    const baseDelayMs = this.config.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS;
+    let submitted = await this.withTimeout('sendTransaction', this.server.sendTransaction(transaction));
+    for (let attempt = 1; submitted.status === 'TRY_AGAIN_LATER'; attempt++) {
+      if (attempt > retries) throw new TransactionRetryLaterError(submitted.hash, attempt);
+      await delay(baseDelayMs * 2 ** (attempt - 1));
+      submitted = await this.withTimeout('sendTransaction', this.server.sendTransaction(transaction));
+    }
     if (submitted.status === 'ERROR') {
       const message = formatTransactionFailure(submitted);
       throw new TransactionFailedError(submitted.hash, message, contractErrorCode(message));
@@ -802,6 +846,9 @@ export class QuorumClient {
    * Simulation is read-only: nothing is signed or submitted.
    *
    * @param transactionXdr Base64 transaction XDR, as returned by a `build*` method.
+   * The inclusion fee is the one the transaction declares: the client's
+   * `inclusionFee`, or a per-call override (#600).
+   *
    * @returns Fees in stroops.
    * @throws {Error} the simulation failed.
    * @example
@@ -835,18 +882,31 @@ export class QuorumClient {
    * submit. Simulation failures are re-thrown as typed governance errors
    * where the contract code is recognisable.
    */
+  /** Source account, inclusion fee and validity window for a built transaction (#600). */
+  private resolveBuild(target: string | BuildTarget): { source: string; fee: string; timeoutSeconds: number } {
+    const options = typeof target === 'string' ? { source: target } : target;
+    const fee = String(options.inclusionFee ?? this.config.inclusionFee ?? BASE_FEE);
+    if (!/^[1-9][0-9]*$/.test(fee)) throw new Error(`inclusionFee must be a positive whole number of stroops, got ${fee}`);
+    const timeoutSeconds = options.timeoutSeconds ?? this.config.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS;
+    if (!Number.isInteger(timeoutSeconds) || timeoutSeconds <= 0) {
+      throw new Error(`timeoutSeconds must be a positive whole number, got ${timeoutSeconds}`);
+    }
+    return { source: options.source, fee, timeoutSeconds };
+  }
+
   private async buildGovernanceTransaction(
-    source: string,
+    target: string | BuildTarget,
     method: string,
     ...args: xdr.ScVal[]
   ): Promise<string> {
+    const { source, fee, timeoutSeconds } = this.resolveBuild(target);
     const sourceAccount = await this.server.getAccount(source);
     const tx = new TransactionBuilder(sourceAccount, {
-      fee: BASE_FEE,
+      fee,
       networkPassphrase: this.config.networkPassphrase,
     })
       .addOperation(this.governance.call(method, ...args))
-      .setTimeout(30)
+      .setTimeout(timeoutSeconds)
       .build();
 
     try {
@@ -858,18 +918,19 @@ export class QuorumClient {
   }
 
   private async buildTokenTransaction(
-    source: string,
+    target: string | BuildTarget,
     method: string,
     ...args: xdr.ScVal[]
   ): Promise<string> {
     const token = this.requireToken();
+    const { source, fee, timeoutSeconds } = this.resolveBuild(target);
     const sourceAccount = await this.server.getAccount(source);
     const tx = new TransactionBuilder(sourceAccount, {
-      fee: BASE_FEE,
+      fee,
       networkPassphrase: this.config.networkPassphrase,
     })
       .addOperation(token.call(method, ...args))
-      .setTimeout(30)
+      .setTimeout(timeoutSeconds)
       .build();
 
     try {
@@ -896,9 +957,9 @@ export class QuorumClient {
    *   signature — omitting it caused simulation failures (#446).
    * @throws {Error} proposal threshold or other contract errors.
    */
-  async buildCreateProposal(proposer: string, title: string, description: string, metadataUri: string = '', source?: string): Promise<string> {
+  async buildCreateProposal(proposer: string, title: string, description: string, metadataUri: string = '', source?: string | BuildOptions): Promise<string> {
     return this.buildGovernanceTransaction(
-      source ?? proposer,
+      buildTarget(source, proposer),
       'create_proposal',
       new Address(proposer).toScVal(),
       nativeToScVal(title, { type: 'string' }),
@@ -927,10 +988,10 @@ export class QuorumClient {
     title: string,
     description: string,
     metadataUri = '',
-    source?: string,
+    source?: string | BuildOptions,
   ): Promise<string> {
     return this.buildGovernanceTransaction(
-      source ?? proposer,
+      buildTarget(source, proposer),
       'create_cosponsored_proposal',
       new Address(proposer).toScVal(),
       xdr.ScVal.scvVec(cosponsors.map(addr => new Address(addr).toScVal())),
@@ -955,10 +1016,10 @@ export class QuorumClient {
     title: string,
     description: string,
     metadataUri = '',
-    source?: string,
+    source?: string | BuildOptions,
   ): Promise<string> {
     return this.buildGovernanceTransaction(
-      source ?? proposer,
+      buildTarget(source, proposer),
       'create_conviction_proposal',
       new Address(proposer).toScVal(),
       nativeToScVal(title, { type: 'string' }),
@@ -974,9 +1035,9 @@ export class QuorumClient {
    * @throws {GovernanceContractError} for Unauthorized, EmptyVetoReason,
    * VetoReasonTooLong, VetoWindowClosed, or other contract errors.
    */
-  async buildVeto(guardian: string, proposalId: bigint, reason: string, source?: string): Promise<string> {
+  async buildVeto(guardian: string, proposalId: bigint, reason: string, source?: string | BuildOptions): Promise<string> {
     return this.buildGovernanceTransaction(
-      source ?? guardian,
+      buildTarget(source, guardian),
       'veto',
       new Address(guardian).toScVal(),
       nativeToScVal(proposalId, { type: 'u64' }),
@@ -989,9 +1050,9 @@ export class QuorumClient {
    * guardian must authorize the transaction; the admin cannot use this path.
    * @throws {GovernanceContractError} for Unauthorized or other contract errors.
    */
-  async buildUpdateGuardian(guardian: string, newGuardian: string, source?: string): Promise<string> {
+  async buildUpdateGuardian(guardian: string, newGuardian: string, source?: string | BuildOptions): Promise<string> {
     return this.buildGovernanceTransaction(
-      source ?? guardian,
+      buildTarget(source, guardian),
       'update_guardian',
       new Address(guardian).toScVal(),
       new Address(newGuardian).toScVal(),
@@ -1009,9 +1070,9 @@ export class QuorumClient {
    * @throws {ProposalNotFoundError} unknown proposal id.
    * @throws {VotingNotActiveError} proposal voting window is closed.
    */
-  async buildVote(voter: string, proposalId: bigint, support: VoteSupport, source?: string): Promise<string> {
+  async buildVote(voter: string, proposalId: bigint, support: VoteSupport, source?: string | BuildOptions): Promise<string> {
     return this.buildGovernanceTransaction(
-      source ?? voter,
+      buildTarget(source, voter),
       'vote',
       new Address(voter).toScVal(),
       nativeToScVal(proposalId, { type: 'u64' }),
@@ -1020,9 +1081,9 @@ export class QuorumClient {
   }
 
   /** Assign voting power without moving tokens. The holder must authorize. */
-  async buildDelegate(delegator: string, delegatee: string, source?: string): Promise<string> {
+  async buildDelegate(delegator: string, delegatee: string, source?: string | BuildOptions): Promise<string> {
     return this.buildGovernanceTransaction(
-      source ?? delegator,
+      buildTarget(source, delegator),
       'delegate',
       new Address(delegator).toScVal(),
       new Address(delegatee).toScVal(),
@@ -1030,9 +1091,9 @@ export class QuorumClient {
   }
 
   /** Clear delegation and restore the holder's own voting power. */
-  async buildUndelegate(delegator: string, source?: string): Promise<string> {
+  async buildUndelegate(delegator: string, source?: string | BuildOptions): Promise<string> {
     return this.buildGovernanceTransaction(
-      source ?? delegator,
+      buildTarget(source, delegator),
       'undelegate',
       new Address(delegator).toScVal(),
     );
@@ -1048,9 +1109,9 @@ export class QuorumClient {
    * @throws {ProposalNotFoundError} unknown proposal id.
    * @throws {VotingNotActiveError} voting window has not closed yet.
    */
-  async buildFinalize(source: string, proposalId: bigint): Promise<string> {
+  async buildFinalize(source: string, proposalId: bigint, options?: BuildOptions): Promise<string> {
     return this.buildGovernanceTransaction(
-      source,
+      options ? { ...options, source } : source,
       'finalize',
       nativeToScVal(proposalId, { type: 'u64' }),
     );
@@ -1068,9 +1129,9 @@ export class QuorumClient {
    * failed, already executed, or cancelled).
    * @throws {TimelockNotExpiredError} timelock has not elapsed yet.
    */
-  async buildExecute(source: string, proposalId: bigint): Promise<string> {
+  async buildExecute(source: string, proposalId: bigint, options?: BuildOptions): Promise<string> {
     return this.buildGovernanceTransaction(
-      source,
+      options ? { ...options, source } : source,
       'execute',
       new Address(source).toScVal(),
       nativeToScVal(proposalId, { type: 'u64' }),
@@ -1085,10 +1146,9 @@ export class QuorumClient {
    * (via Freighter); `source` pays the fee and defaults to `caller` for the
    * common single-wallet flow.
    */
-  async buildCancel(caller: string, proposalId: bigint, source?: string): Promise<string> {
-    const feePayer = source ?? caller;
+  async buildCancel(caller: string, proposalId: bigint, source?: string | BuildOptions): Promise<string> {
     return this.buildGovernanceTransaction(
-      feePayer,
+      buildTarget(source, caller),
       'cancel',
       new Address(caller).toScVal(),
       nativeToScVal(proposalId, { type: 'u64' }),
@@ -1099,9 +1159,9 @@ export class QuorumClient {
    * Builds signable XDR for `mark_expired(proposal_id)` (issue #456).
    * Anyone may mark an expired proposal, so `source` is the explicit fee payer.
    */
-  async buildMarkExpired(source: string, proposalId: bigint): Promise<string> {
+  async buildMarkExpired(source: string, proposalId: bigint, options?: BuildOptions): Promise<string> {
     return this.buildGovernanceTransaction(
-      source,
+      options ? { ...options, source } : source,
       'mark_expired',
       nativeToScVal(proposalId, { type: 'u64' }),
     );
@@ -1111,9 +1171,9 @@ export class QuorumClient {
    * Builds signable XDR for `extend_proposal_ttl(proposal_id)` (issue #456).
    * Anyone may extend the entry lifetime, so `source` pays the transaction fee.
    */
-  async buildExtendProposalTtl(source: string, proposalId: bigint): Promise<string> {
+  async buildExtendProposalTtl(source: string, proposalId: bigint, options?: BuildOptions): Promise<string> {
     return this.buildGovernanceTransaction(
-      source,
+      options ? { ...options, source } : source,
       'extend_proposal_ttl',
       nativeToScVal(proposalId, { type: 'u64' }),
     );
@@ -1125,9 +1185,9 @@ export class QuorumClient {
    * Builds signable XDR for `transfer(from, to, amount)`.
    * `from` must sign; `source` pays the fee and defaults to `from`.
    */
-  async buildTransfer(from: string, to: string, amount: bigint, source?: string): Promise<string> {
+  async buildTransfer(from: string, to: string, amount: bigint, source?: string | BuildOptions): Promise<string> {
     return this.buildTokenTransaction(
-      source ?? from,
+      buildTarget(source, from),
       'transfer',
       new Address(from).toScVal(),
       new Address(to).toScVal(),
@@ -1149,10 +1209,10 @@ export class QuorumClient {
     spender: string,
     amount: bigint,
     expirationLedger: number,
-    source?: string,
+    source?: string | BuildOptions,
   ): Promise<string> {
     return this.buildTokenTransaction(
-      source ?? owner,
+      buildTarget(source, owner),
       'approve',
       new Address(owner).toScVal(),
       new Address(spender).toScVal(),
@@ -1171,10 +1231,10 @@ export class QuorumClient {
     from: string,
     to: string,
     amount: bigint,
-    source?: string,
+    source?: string | BuildOptions,
   ): Promise<string> {
     return this.buildTokenTransaction(
-      source ?? spender,
+      buildTarget(source, spender),
       'transfer_from',
       new Address(spender).toScVal(),
       new Address(from).toScVal(),
@@ -1189,9 +1249,9 @@ export class QuorumClient {
    * Lock `amount` tokens for `durationLedgers` ledgers to earn a vote-power boost.
    * The staked amount is included in `lockedBalance` until the lock expires.
    */
-  async buildStake(staker: string, amount: bigint, durationLedgers: number, source?: string): Promise<string> {
+  async buildStake(staker: string, amount: bigint, durationLedgers: number, source?: string | BuildOptions): Promise<string> {
     return this.buildTokenTransaction(
-      source ?? staker,
+      buildTarget(source, staker),
       'stake',
       new Address(staker).toScVal(),
       nativeToScVal(amount, { type: 'i128' }),
@@ -1203,9 +1263,9 @@ export class QuorumClient {
    * Release a fully-expired stake back to the holder's spendable balance.
    * Panics with `LockNotExpired` if the lock period has not passed.
    */
-  async buildUnstake(staker: string, source?: string): Promise<string> {
+  async buildUnstake(staker: string, source?: string | BuildOptions): Promise<string> {
     return this.buildTokenTransaction(
-      source ?? staker,
+      buildTarget(source, staker),
       'unstake',
       new Address(staker).toScVal(),
     );
@@ -1454,12 +1514,25 @@ function decodeStatus(raw: [string]): ProposalStatus {
   return name as ProposalStatus;
 }
 
+interface BuildTarget extends BuildOptions {
+  source: string;
+}
+
+/** Merge a builder's `source` argument, string or {@link BuildOptions}, with its default account. */
+function buildTarget(arg: string | BuildOptions | undefined, fallback: string): string | BuildTarget {
+  if (arg === undefined || typeof arg === 'string') return arg ?? fallback;
+  return { ...arg, source: arg.source ?? fallback };
+}
+
 export const TESTNET: Partial<QuorumClientConfig> = {
   rpcUrl: 'https://soroban-testnet.stellar.org',
   networkPassphrase: 'Test SDF Network ; September 2015',
 };
 
+/**
+ * Mainnet's passphrase only. SDF runs no public mainnet RPC, so pass the
+ * `rpcUrl` of the provider you choose.
+ */
 export const MAINNET: Partial<QuorumClientConfig> = {
-  rpcUrl: 'https://soroban-rpc.stellar.org',
   networkPassphrase: 'Public Global Stellar Network ; September 2015',
 };

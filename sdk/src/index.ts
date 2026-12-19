@@ -1,5 +1,5 @@
 export { QuorumClient, TESTNET, MAINNET, ProposalStatusTimeoutError, SUPPORTED_CONTRACT_VERSION_RANGE, mapGovernanceSimulationError } from './client.js';
-export { GovernanceContractError, GOVERNANCE_ERROR_MESSAGES, GovernanceError, TokenError, RpcTimeoutError, TransactionFailedError, contractErrorCode, governanceErrorFromCode, parseGovernanceError, parseTokenError } from './errors.js';
+export { GovernanceContractError, GOVERNANCE_ERROR_MESSAGES, GovernanceError, TokenError, RpcTimeoutError, TransactionFailedError, TransactionRetryLaterError, contractErrorCode, governanceErrorFromCode, parseGovernanceError, parseTokenError } from './errors.js';
 export { EVENT_TOPICS, EventDecodeError, decodeEvent, decodeEvents } from './events.js';
 export type {
   ActionExecutedEvent,
@@ -37,4 +37,4 @@ export type {
   UpgradedEvent,
   VoteCastEvent,
 } from './events.js';
-export type { Proposal, ProposalAction, StakeInfo, ProposalStatus, ConvictionTally, GovernanceConfig, ContractVersions, QuorumClientConfig, VoteSupport, GetProposalsOptions, TransactionConfirmationOptions, WaitForStatusOptions, FeeEstimate, ReadMethod, ReadCacheConfig, ReadOptions, GovernanceStats } from './types.js';
+export type { Proposal, ProposalAction, StakeInfo, ProposalStatus, ConvictionTally, GovernanceConfig, ContractVersions, QuorumClientConfig, VoteSupport, GetProposalsOptions, TransactionConfirmationOptions, WaitForStatusOptions, BuildOptions, DelegationHistory, FeeEstimate, ReadMethod, ReadCacheConfig, ReadOptions, GovernanceStats } from './types.js';

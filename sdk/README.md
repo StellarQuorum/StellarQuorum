@@ -23,9 +23,29 @@ const proposal = await client.getProposal(1n);
 console.log(proposal?.title, proposal?.status);
 ```
 
-`TESTNET` supplies Stellar testnet's RPC URL and network passphrase. Use
-`MAINNET`, or provide `rpcUrl` and `networkPassphrase` yourself, for another
-network. `tokenContractId` is optional when only governance methods are used.
+`TESTNET` supplies Stellar testnet's RPC URL and network passphrase.
+`tokenContractId` is optional when only governance methods are used.
+
+#### Mainnet
+
+SDF does not run a public mainnet RPC, so `MAINNET` carries only the network
+passphrase. Choose a Soroban RPC provider (see the
+[Stellar RPC providers list](https://developers.stellar.org/docs/data/apis/rpc/providers))
+or run your own [Stellar RPC](https://developers.stellar.org/docs/data/apis/rpc),
+and pass its URL:
+
+```typescript
+import { QuorumClient, MAINNET } from '@quorum/sdk';
+
+const client = new QuorumClient({
+  ...MAINNET,
+  rpcUrl: 'https://your-provider.example/soroban',
+  governanceContractId: 'CC...',
+});
+```
+
+A client created without `rpcUrl` throws straight away instead of failing on
+every call.
 
 Both module systems are supported — `import` resolves the ESM build,
 `require()` the CommonJS build, and TypeScript picks up the matching types.
@@ -68,6 +88,40 @@ const { signedXdr } = await signWithFreighter(xdr, { networkPassphrase });
 
 `totalFee` is `inclusionFee + resourceFee`. The result is an estimate: pricing
 can change between the preview and submission.
+
+### Inclusion fee and validity window
+
+Built transactions pay a 100 stroop inclusion fee and expire 30 seconds after
+they are built. During surge pricing raise the fee, and give users who review
+slowly in their wallet a longer window. Set both for the client, or per call
+with an options object where the method takes `source`:
+
+```typescript
+const client = new QuorumClient({ ...TESTNET, governanceContractId, inclusionFee: 1000, timeoutSeconds: 300 });
+
+const xdr = await client.buildVote(voter, 7n, 1, { inclusionFee: 5000, timeoutSeconds: 600 });
+const finalize = await client.buildFinalize(sourceAddress, proposalId, { inclusionFee: 5000 });
+```
+
+`estimateFees` reports the inclusion fee the built transaction declares, so it
+reflects these settings.
+
+### Submitting
+
+`submitAndWait(signedXdr)` submits once and polls until the network confirms.
+If the RPC answers `TRY_AGAIN_LATER` (the transaction was not accepted, often
+during surge pricing), it resubmits with backoff up to `submitRetryAttempts`
+times (default 3) and then throws `TransactionRetryLaterError`. A `DUPLICATE`
+answer means the transaction was already accepted, so it keeps polling.
+
+### Delegation history
+
+`getDelegationEvents(address)` reads `delegated` events from the governance
+contract and, when `tokenContractId` is set, from the token, so direct
+`token.delegate()` calls are included. It pages through the RPC cursor, and a
+call through the governance facade is counted once. `getDelegationHistory`
+returns the same events with the `startLedger` and `endLedger` searched, so a
+UI can say how far back history goes.
 
 ### Waiting for a status change
 

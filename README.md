@@ -187,6 +187,9 @@ const { QuorumClient } = require('@quorum/sdk');   // CommonJS
 import { QuorumClient, TESTNET } from '@quorum/sdk';
 
 const client = new QuorumClient({ ...TESTNET, governanceContractId: 'CC...', tokenContractId: 'CC...' });
+// Mainnet: SDF runs no public mainnet RPC, so `MAINNET` has only the
+// passphrase. Pick a Soroban RPC provider and pass its URL:
+// new QuorumClient({ ...MAINNET, rpcUrl: 'https://your-provider.example', governanceContractId: 'CC...' })
 
 // Read proposals
 await client.getProposal(1n);           // Get proposal by ID

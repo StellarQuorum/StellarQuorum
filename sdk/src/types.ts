@@ -94,6 +94,12 @@ export interface QuorumClientConfig {
   retryJitterMs?: number;
   pollIntervalMs?: number;
   confirmationTimeoutMs?: number;
+  /** Inclusion fee in stroops for built transactions (default 100, `BASE_FEE`). */
+  inclusionFee?: number | string;
+  /** Seconds a built transaction stays valid (default 30). */
+  timeoutSeconds?: number;
+  /** Resubmissions after `TRY_AGAIN_LATER` before `submitAndWait` gives up (default 3). */
+  submitRetryAttempts?: number;
   /** Read caching is off unless cache.enabled is true. TTLs are milliseconds. */
   cache?: ReadCacheConfig;
   /** Opt in to JSON-RPC batch simulations for concurrent proposal reads. */
@@ -124,6 +130,25 @@ export interface ReadOptions {
   bypassCache?: boolean;
   /** Evict this method + arguments before fetching and caching fresh data. */
   invalidateCache?: boolean;
+}
+
+/**
+ * Per-call overrides for `build*` methods (#600). Pass it where the method
+ * takes `source`; `source` inside it keeps its usual meaning.
+ */
+export interface BuildOptions {
+  source?: string;
+  /** Inclusion fee in stroops, overriding the client's `inclusionFee`. */
+  inclusionFee?: number | string;
+  /** Seconds the transaction stays valid, overriding the client's `timeoutSeconds`. */
+  timeoutSeconds?: number;
+}
+
+/** Delegation events plus the ledger window searched (#596). */
+export interface DelegationHistory<E> {
+  events: E[];
+  startLedger: number;
+  endLedger: number;
 }
 
 export interface TransactionConfirmationOptions {
