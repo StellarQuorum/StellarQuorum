@@ -395,6 +395,44 @@ export class QuorumClient {
   }
 
   /**
+   * Returns the voting weight counted for `voter` on `proposalId`, or `null`
+   * if `voter` has not voted on the proposal (issue #603).
+   */
+  async getVoteWeight(proposalId: bigint, voter: string, options?: ReadOptions): Promise<bigint | null> {
+    return this.cache.read('getVoteWeight', [proposalId, voter], options, async () => {
+      const weight = await this.simulate<bigint | null | undefined>(
+        'get_vote_weight',
+        nativeToScVal(proposalId, { type: 'u64' }),
+        new Address(voter).toScVal(),
+      );
+      return weight === null || weight === undefined ? null : BigInt(weight);
+    });
+  }
+
+  /**
+   * Fetches a page of lightweight proposal summaries (omitting 10 KB
+   * descriptions) from `get_proposal_summaries(start, limit)` (issue #603).
+   */
+  async getProposalSummaries(
+    params: { offset: number; limit: number },
+    options?: ReadOptions,
+  ): Promise<ProposalSummary[]> {
+    return this.cache.read(
+      'getProposalSummaries',
+      [params.offset, params.limit],
+      options,
+      async () => {
+        const raw = await this.simulate<RawProposalSummary[]>(
+          'get_proposal_summaries',
+          nativeToScVal(BigInt(params.offset), { type: 'u64' }),
+          nativeToScVal(params.limit, { type: 'u32' }),
+        );
+        return (raw ?? []).map(decodeProposalSummary);
+      },
+    );
+  }
+
+  /**
    * Lists proposals matching `status` (issue #462).
    *
    * When `options.limit` is provided, pages through proposals until `limit`
@@ -614,6 +652,16 @@ export class QuorumClient {
    */
   async totalSupply(options?: ReadOptions): Promise<bigint> {
     return this.cache.read('totalSupply', [], options, () => this.simulateToken<bigint>('total_supply'));
+  }
+
+  /**
+   * Total voting supply (`total_supply + total_stake_boost`) from the token
+   * contract's `total_voting_supply()` view (issue #604).
+   */
+  async totalVotingSupply(options?: ReadOptions): Promise<bigint> {
+    return this.cache.read('totalVotingSupply', [], options, () =>
+      this.simulateToken<bigint>('total_voting_supply'),
+    );
   }
 
   /**
@@ -904,6 +952,55 @@ export class QuorumClient {
       nativeToScVal(title, { type: 'string' }),
       nativeToScVal(description, { type: 'string' }),
       nativeToScVal(metadataUri, { type: 'string' }),
+    );
+  }
+
+  /**
+   * Builds signable XDR for `create_signaling_proposal` (issue #602).
+   *
+   * Creates a non-executable signaling proposal with no on-chain actions.
+   * `source` pays the transaction fee and defaults to `proposer`.
+   */
+  async buildCreateSignalingProposal(
+    proposer: string,
+    title: string,
+    description: string,
+    metadataUri: string = '',
+    source?: string,
+  ): Promise<string> {
+    return this.buildGovernanceTransaction(
+      source ?? proposer,
+      'create_signaling_proposal',
+      new Address(proposer).toScVal(),
+      nativeToScVal(title, { type: 'string' }),
+      nativeToScVal(description, { type: 'string' }),
+      nativeToScVal(metadataUri, { type: 'string' }),
+    );
+  }
+
+  /**
+   * Builds signable XDR for `set_proposal_action` (issue #602).
+   *
+   * Attaches an on-chain execution action (`target.functionName(args)`) to an
+   * executable proposal. Must land before the proposal's `start_ledger`
+   * (while voting has not yet begun). `source` defaults to `proposer`.
+   */
+  async buildSetProposalAction(
+    proposer: string,
+    proposalId: bigint,
+    target: string,
+    functionName: string,
+    args: xdr.ScVal[],
+    source?: string,
+  ): Promise<string> {
+    return this.buildGovernanceTransaction(
+      source ?? proposer,
+      'set_proposal_action',
+      new Address(proposer).toScVal(),
+      nativeToScVal(proposalId, { type: 'u64' }),
+      new Address(target).toScVal(),
+      nativeToScVal(functionName, { type: 'symbol' }),
+      xdr.ScVal.scvVec(args),
     );
   }
 
@@ -1200,6 +1297,37 @@ export class QuorumClient {
   }
 
   /**
+   * Builds signable XDR for `increase_stake(owner, amount)` (issue #604).
+   *
+   * Requires an active stake lock for `owner` and `amount > 0` within the
+   * owner's spendable balance. `source` defaults to `owner`.
+   */
+  async buildIncreaseStake(owner: string, amount: bigint, source?: string): Promise<string> {
+    return this.buildTokenTransaction(
+      source ?? owner,
+      'increase_stake',
+      new Address(owner).toScVal(),
+      nativeToScVal(amount, { type: 'i128' }),
+    );
+  }
+
+  /**
+   * Builds signable XDR for `extend_stake(owner, new_unlock_ledger)` (issue #604).
+   *
+   * Requires an active stake lock for `owner`. `newUnlockLedger` must be
+   * strictly later than the current `unlock_ledger` and no more than 365 days
+   * (`MAX_LOCK_LEDGERS`) ahead of the current ledger. `source` defaults to `owner`.
+   */
+  async buildExtendStake(owner: string, newUnlockLedger: number, source?: string): Promise<string> {
+    return this.buildTokenTransaction(
+      source ?? owner,
+      'extend_stake',
+      new Address(owner).toScVal(),
+      nativeToScVal(newUnlockLedger, { type: 'u32' }),
+    );
+  }
+
+  /**
    * Release a fully-expired stake back to the holder's spendable balance.
    * Panics with `LockNotExpired` if the lock period has not passed.
    */
@@ -1406,6 +1534,38 @@ function decodeConvictionTally(raw: RawConvictionTally): ConvictionTally {
     forConviction: raw.for_conviction,
     againstConviction: raw.against_conviction,
     updatedLedger: raw.updated_ledger,
+  };
+}
+
+interface RawProposalSummary {
+  id: bigint;
+  proposer: string;
+  title: string;
+  for_votes: bigint;
+  against_votes: bigint;
+  abstain_votes: bigint;
+  snapshot_ledger: number;
+  start_ledger: number;
+  end_ledger: number;
+  queue_ledger: number;
+  status: [string];
+  kind?: [string];
+}
+
+function decodeProposalSummary(raw: RawProposalSummary): ProposalSummary {
+  return {
+    id: raw.id,
+    proposer: raw.proposer,
+    title: raw.title,
+    forVotes: raw.for_votes,
+    againstVotes: raw.against_votes,
+    abstainVotes: raw.abstain_votes,
+    snapshotLedger: raw.snapshot_ledger,
+    startLedger: raw.start_ledger,
+    endLedger: raw.end_ledger,
+    queueLedger: raw.queue_ledger,
+    status: decodeStatus(raw.status),
+    kind: decodeKind(raw.kind),
   };
 }
 

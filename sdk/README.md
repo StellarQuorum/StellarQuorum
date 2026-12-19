@@ -277,3 +277,17 @@ for the versioning policy and release checklist.
 ## License
 
 MIT
+
+## Additional SDK Methods & Events
+
+- **Signaling proposals & actions (#602):**
+  - `buildCreateSignalingProposal(proposer, title, description, metadataUri?, source?)`
+  - `buildSetProposalAction(proposer, proposalId, target, functionName, args, source?)` — must land before `start_ledger`
+- **Vote weight & lightweight proposal summaries (#603):**
+  - `getVoteWeight(proposalId, voter, options?)` (cached)
+  - `getProposalSummaries({ offset, limit }, options?)` (cached)
+- **Staking lock extensions & total voting supply (#604):**
+  - `buildIncreaseStake(owner, amount, source?)` — requires an active lock
+  - `buildExtendStake(owner, newUnlockLedger, source?)` — requires an active lock; new unlock must be later and within 365 days
+  - `totalVotingSupply(options?)` (cached)
+- **Known event topics (#601):** includes `config_updated` (`ConfigUpdatedEvent`), `VoteCastEvent.previousSupport`, and `ProposalCreatedEvent.metadataUri`.

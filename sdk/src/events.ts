@@ -46,6 +46,7 @@ export const EVENT_TOPICS = [
   'target_allowlist_updated',
   'proposal_deposit_updated',
   'proposer_cooldown_updated',
+  'config_updated',
   'upgraded',
   'stake',
   'stake_increased',
@@ -65,6 +66,8 @@ export interface ProposalCreatedEvent {
   startLedger: number;
   endLedger: number;
   quorumRequired: bigint;
+  /** Optional IPFS or HTTPS URI for extended proposal metadata. */
+  metadataUri: string;
 }
 
 export interface VoteCastEvent {
@@ -75,6 +78,18 @@ export interface VoteCastEvent {
   support: VoteSupport;
   /** Weight counted: effective voting power at the snapshot ledger. */
   votingPower: bigint;
+  /** Prior vote choice when the voter changed their vote, or `null` on first vote. */
+  previousSupport: VoteSupport | null;
+}
+
+export interface ConfigUpdatedEvent {
+  type: 'config_updated';
+  oldQuorumBps: number;
+  newQuorumBps: number;
+  oldVotingPeriod: number;
+  newVotingPeriod: number;
+  oldTimelockPeriod: number;
+  newTimelockPeriod: number;
 }
 
 export interface ProposalFinalizedEvent {
@@ -300,6 +315,7 @@ export type QuorumEvent =
   | TargetAllowlistUpdatedEvent
   | ProposalDepositUpdatedEvent
   | ProposerCooldownUpdatedEvent
+  | ConfigUpdatedEvent
   | UpgradedEvent
   | StakedEvent
   | StakeIncreasedEvent
@@ -419,14 +435,29 @@ export function decodeEvent(event: RawContractEvent): QuorumEvent | null {
         startLedger: field<number>(raw, 'start_ledger', topic),
         endLedger: field<number>(raw, 'end_ledger', topic),
         quorumRequired: field<bigint>(raw, 'quorum_required', topic),
+        metadataUri: typeof raw.metadata_uri === 'string' ? raw.metadata_uri : '',
       };
-    case 'vote_cast':
+    case 'vote_cast': {
+      const prev = raw.previous_support;
       return {
         type: 'vote_cast',
         proposalId: field<bigint>(raw, 'proposal_id', topic),
         voter: field<string>(raw, 'voter', topic),
         support: field<VoteSupport>(raw, 'support', topic),
         votingPower: field<bigint>(raw, 'voting_power', topic),
+        previousSupport:
+          prev === undefined || prev === null ? null : (prev as VoteSupport),
+      };
+    }
+    case 'config_updated':
+      return {
+        type: 'config_updated',
+        oldQuorumBps: field<number>(raw, 'old_quorum_bps', topic),
+        newQuorumBps: field<number>(raw, 'new_quorum_bps', topic),
+        oldVotingPeriod: field<number>(raw, 'old_voting_period', topic),
+        newVotingPeriod: field<number>(raw, 'new_voting_period', topic),
+        oldTimelockPeriod: field<number>(raw, 'old_timelock_period', topic),
+        newTimelockPeriod: field<number>(raw, 'new_timelock_period', topic),
       };
     case 'proposal_finalized':
       return {

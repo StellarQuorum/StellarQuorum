@@ -52,6 +52,22 @@ export interface Proposal {
   kind: ProposalKind;
 }
 
+/** Lightweight proposal summary returned by `getProposalSummaries()` (omits descriptions). */
+export interface ProposalSummary {
+  id: bigint;
+  proposer: string;
+  title: string;
+  forVotes: bigint;
+  againstVotes: bigint;
+  abstainVotes: bigint;
+  snapshotLedger: number;
+  startLedger: number;
+  endLedger: number;
+  queueLedger: number;
+  status: ProposalStatus;
+  kind: ProposalKind;
+}
+
 export interface ConvictionTally {
   forConviction: bigint;
   againstConviction: bigint;
@@ -108,7 +124,8 @@ export type ReadMethod =
   | 'balance' | 'getPastBalance' | 'allowance' | 'totalSupply'
   | 'getProposalsByProposer' | 'getPastTotalSupply'
   | 'lockedBalance' | 'spendableBalance' | 'getProposalActions' | 'getCosponsors'
-  | 'isTargetAllowed' | 'stakeInfo' | 'getConviction' | 'getGovernanceStats';
+  | 'isTargetAllowed' | 'stakeInfo' | 'getConviction' | 'getGovernanceStats'
+  | 'getVoteWeight' | 'getProposalSummaries' | 'totalVotingSupply';
 
 export interface ReadCacheConfig {
   enabled: boolean;
