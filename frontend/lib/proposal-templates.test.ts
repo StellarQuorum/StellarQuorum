@@ -25,4 +25,10 @@ describe("getProposalTemplates", () => {
       expect(template.description).toMatch(/^## /);
     }
   });
+
+  // Issue #637: the Signaling template creates a signaling proposal.
+  it("maps the Signaling template to the signaling proposal type", () => {
+    expect(templates.find(template => template.id === "signaling")?.proposalType).toBe("signaling");
+    expect(templates.filter(template => template.id !== "signaling").every(template => template.proposalType === null)).toBe(true);
+  });
 });

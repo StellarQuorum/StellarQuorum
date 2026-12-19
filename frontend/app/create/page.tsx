@@ -19,9 +19,11 @@ const CATEGORIES = ["financial", "technical", "treasury", "governance", "securit
 const DURATIONS = ["three", "five", "seven", "fourteen", "thirty"].map(key => t("create.durations." + key));
 const QUORUM = t("create.quorumValue");
 type Step = "edit" | "review" | "submitted";
-interface FormState { title: string; category: string; description: string; duration: string; contractAddress: string; functionName: string; actionDescription: string }
+// Issue #635: the action fields are gone until actions can be attached at
+// creation, so a proposer can no longer fill in an action that is silently dropped.
+interface FormState { title: string; category: string; description: string; duration: string; proposalType: ProposalType; cosponsors: string }
 
-const EMPTY_FORM: FormState = { title: "", category: t("create.categories.governance"), description: "", duration: t("create.durations.seven"), contractAddress: "", functionName: "", actionDescription: "" };
+const EMPTY_FORM: FormState = { title: "", category: t("create.categories.governance"), description: "", duration: t("create.durations.seven"), proposalType: "standard", cosponsors: "" };
 const DRAFT_KEY = "proposal-draft";
 
 export default function CreatePage() {
@@ -31,7 +33,11 @@ export default function CreatePage() {
   const [step, setStep] = useState<Step>("edit");
   const [showDraftRestore, setShowDraftRestore] = useState(false);
   const [previewTab, setPreviewTab] = useState<"edit" | "preview">("edit");
-  const [contractAddressError, setContractAddressError] = useState<string | null>(null);
+  const [cosponsorsError, setCosponsorsError] = useState<string | null>(null);
+  const [cosignXdr, setCosignXdr] = useState<string | null>(null);
+  const [cosignBaseCount, setCosignBaseCount] = useState<bigint | null>(null);
+  const [cosignedXdr, setCosignedXdr] = useState("");
+  const [copied, setCopied] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [createdProposalId, setCreatedProposalId] = useState<bigint | null>(null);
@@ -41,7 +47,8 @@ export default function CreatePage() {
     if (!isLoaded) return;
     if (savedDraft.title || savedDraft.description) {
       setShowDraftRestore(true);
-      setForm(savedDraft);
+      // Drafts saved before #637 have no type or co-sponsor fields.
+      setForm({ ...EMPTY_FORM, ...savedDraft });
     } else {
       setForm(EMPTY_FORM);
     }
@@ -50,7 +57,7 @@ export default function CreatePage() {
   const set = (key: keyof FormState) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const newForm = { ...form, [key]: event.target.value };
     setForm(newForm);
-    if (key === "contractAddress") setContractAddressError(null);
+    if (key === "cosponsors") setCosponsorsError(null);
 
     if (debounceTimeoutRef.current) {
       clearTimeout(debounceTimeoutRef.current);
@@ -70,11 +77,32 @@ export default function CreatePage() {
     setShowDraftRestore(false);
   };
 
-  const validateContractAddress = () => {
-    const address = form.contractAddress.trim();
-    const valid = !address || isValidStellarAddress(address);
-    setContractAddressError(valid ? null : "Invalid Stellar contract address");
-    return valid;
+  const cosponsorList = parseCosponsors(form.cosponsors);
+
+  const validateCosponsors = () => {
+    if (form.proposalType !== "cosponsored") return true;
+    let error: string | null = null;
+    if (cosponsorList.length === 0) error = t("create.cosponsorsRequired");
+    const invalid = cosponsorList.find(entry => !isValidStellarAddress(entry) || !entry.startsWith("G"));
+    if (!error && invalid) error = t("create.cosponsorInvalid", { address: invalid });
+    if (!error && address && cosponsorList.includes(address)) error = t("create.cosponsorIsProposer");
+    setCosponsorsError(error);
+    return error === null;
+  };
+
+  const draft = () => ({
+    title: form.title,
+    description: form.description,
+    category: form.category,
+    proposalType: form.proposalType,
+    cosponsors: form.proposalType === "cosponsored" ? cosponsorList : undefined,
+  });
+
+  const resetCosign = () => {
+    setCosignXdr(null);
+    setCosignBaseCount(null);
+    setCosignedXdr("");
+    setCopied(false);
   };
 
   // A template replaces the pending debounced save, which would otherwise write
@@ -84,9 +112,82 @@ export default function CreatePage() {
     if (debounceTimeoutRef.current) {
       clearTimeout(debounceTimeoutRef.current);
     }
-    const newForm = { ...form, category: template.category, description: template.description };
+    const newForm = { ...form, category: template.category, description: template.description, proposalType: template.proposalType ?? form.proposalType };
     setForm(newForm);
     saveDraft(newForm);
+  };
+
+  const finishSubmission = (id: bigint) => {
+    setCreatedProposalId(id);
+    clearDraft();
+    resetCosign();
+    setStep("submitted");
+  };
+
+  const requireWallet = () => {
+    if (!address || !activeWalletId) {
+      setSubmissionError(t("create.connectBeforeSubmit"));
+      return null;
+    }
+    const wallet = getWalletAdapter(activeWalletId);
+    if (!wallet) {
+      setSubmissionError(t("create.walletUnavailable"));
+      return null;
+    }
+    if (USE_FIXTURE) {
+      setSubmissionError(t("create.networkUnavailable"));
+      return null;
+    }
+    return { proposer: address, wallet };
+  };
+
+  // Co-sponsored proposals (#637): every co-sponsor authorizes the same
+  // transaction, so it is built here and exported. The proposer signs the
+  // envelope last, after the co-sponsors' authorizations are in place.
+  const handleBuildCosign = async () => {
+    const ready = requireWallet();
+    if (!ready) return;
+    setSubmitting(true);
+    setSubmissionError(null);
+    try {
+      const client = await createQuorumClient();
+      const previousCount = await client.getProposalCount();
+      const xdr = await buildProposalTransaction(client, ready.proposer, draft());
+      setCosignBaseCount(previousCount);
+      setCosignXdr(xdr);
+      setCosignedXdr("");
+    } catch (cause) {
+      setSubmissionError(formatProposalSubmissionError(cause));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmitCosigned = async () => {
+    const ready = requireWallet();
+    if (!ready || cosignBaseCount === null) return;
+    setSubmitting(true);
+    setSubmissionError(null);
+    try {
+      const client = await createQuorumClient();
+      const signed = await ready.wallet.signTransaction(cosignedXdr.trim());
+      const result = await submitSignedProposal(client, ready.proposer, draft(), signed, cosignBaseCount);
+      finishSubmission(result.id);
+    } catch (cause) {
+      setSubmissionError(formatProposalSubmissionError(cause));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const copyCosignXdr = async () => {
+    if (!cosignXdr) return;
+    try {
+      await navigator.clipboard.writeText(cosignXdr);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
   };
 
   const handleSubmit = async () => {
@@ -107,10 +208,8 @@ export default function CreatePage() {
     setSubmissionError(null);
     try {
       const client = await createQuorumClient();
-      const result = await submitProposal(client, wallet, address, form);
-      setCreatedProposalId(result.id);
-      clearDraft();
-      setStep("submitted");
+      const result = await submitProposal(client, wallet, address, draft());
+      finishSubmission(result.id);
     } catch (cause) {
       setSubmissionError(formatProposalSubmissionError(cause));
     } finally {
@@ -161,11 +260,13 @@ export default function CreatePage() {
     </div> : step === "review" ? <section aria-labelledby="review-heading" className="flex flex-col gap-6">
       <div><h2 id="review-heading" className="text-2xl font-bold text-white mb-2">{t("create.review")}</h2><p className="text-slate-400">{t("create.reviewHelp")}</p></div>
       <div className="p-5 rounded-xl bg-[#0d1520] border border-[#1a2535]">
-        <div className="flex items-center gap-2 mb-4"><span className="text-xs px-2 py-0.5 rounded-full bg-[#162032] text-slate-400 border border-[#1e2d40]">{form.category}</span><span className="text-xs text-slate-500">{t("create.ready")}</span></div>
+        <div className="flex items-center gap-2 mb-4"><span className="text-xs px-2 py-0.5 rounded-full bg-[#162032] text-slate-400 border border-[#1e2d40]">{form.category}</span><span className="text-xs px-2 py-0.5 rounded-full bg-[#162032] text-blue-300 border border-[#1e2d40]">{t("create.types." + form.proposalType)}</span><span className="text-xs text-slate-500">{t("create.ready")}</span></div>
         <h1 className="text-3xl font-bold text-white mb-4">{form.title}</h1><h3 className="font-semibold text-white mb-3">{t("common.description")}</h3>
         <MarkdownPreview content={form.description} />
       </div>
-      {hasAction && <div className="p-5 rounded-xl bg-[#0d1520] border border-[#1a2535]"><h3 className="font-semibold text-white mb-3">{t("create.action")}</h3>{form.actionDescription && <p className="text-sm text-slate-300 mb-2">{form.actionDescription}</p>}<div className="font-mono text-xs text-slate-500 break-all">{form.contractAddress || t("create.noContract")} → {form.functionName || t("create.noFunction")}()</div></div>}
+      <div className="p-5 rounded-xl bg-[#0d1520] border border-[#1a2535]"><h3 className="font-semibold text-white mb-2">{t("create.proposalType")}: {t("create.types." + form.proposalType)}</h3><p className="text-sm text-slate-400">{t("create.types." + form.proposalType + "Help")}</p>
+        {isCosponsored && <ul className="mt-3 font-mono text-xs text-slate-400 break-all flex flex-col gap-1">{cosponsorList.map(cosponsor => <li key={cosponsor}>{cosponsor}</li>)}</ul>}
+      </div>
       <dl className="grid sm:grid-cols-2 gap-4 p-5 rounded-xl bg-[#0d1520] border border-blue-800/40">
         <div><dt className="text-xs uppercase tracking-wider text-slate-500 mb-1">{t("create.votingWindow")}</dt><dd className="font-semibold text-white">{form.duration}</dd></div>
         <div><dt className="text-xs uppercase tracking-wider text-slate-500 mb-1">{t("create.quorumRequired")}</dt><dd className="font-semibold text-white">{QUORUM}</dd></div>
@@ -173,7 +274,21 @@ export default function CreatePage() {
       {!address && <p role="status" className="text-sm text-amber-300">{t("create.connectBeforeSubmit")}</p>}
       {USE_FIXTURE && <p role="status" className="text-sm text-amber-300">{t("create.networkUnavailable")}</p>}
       {submissionError && <p role="alert" className="rounded-lg border border-red-900 bg-red-950/30 p-3 text-sm text-red-300">{submissionError}</p>}
-      <div className="flex flex-col-reverse sm:flex-row gap-3"><button type="button" onClick={() => setStep("edit")} disabled={submitting} className="flex-1 py-3 border border-[#1a2535] text-slate-300 rounded-lg font-semibold disabled:opacity-60">{t("create.edit")}</button><button type="button" onClick={() => void handleSubmit()} disabled={!address || submitting || USE_FIXTURE} className="flex-1 py-3 bg-blue-600 text-white rounded-lg font-semibold disabled:cursor-not-allowed disabled:opacity-50">{submitting ? t("create.submitting") : t("create.sign")}</button></div>
+      {isCosponsored && <div className="p-5 rounded-xl bg-[#0d1520] border border-[#1a2535] flex flex-col gap-3">
+        <h3 className="font-semibold text-white">{t("create.cosignTitle")}</h3>
+        <ol className="text-sm text-slate-400 flex flex-col gap-1"><li>{t("create.cosignStepBuild")}</li><li>{t("create.cosignStepCollect")}</li><li>{t("create.cosignStepSubmit")}</li></ol>
+        <button type="button" onClick={() => void handleBuildCosign()} disabled={!address || submitting || USE_FIXTURE} className="self-start px-4 py-2 border border-blue-700 text-blue-300 rounded-lg text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50">{submitting && !cosignXdr ? t("create.building") : t("create.buildXdr")}</button>
+        {cosignXdr && <>
+          <label htmlFor="cosign-xdr" className="text-sm text-slate-400">{t("create.unsignedXdr")}</label>
+          <textarea id="cosign-xdr" readOnly value={cosignXdr} rows={4} className={`${inputClass} font-mono text-xs resize-none`} />
+          <button type="button" onClick={() => void copyCosignXdr()} className="self-start text-xs text-blue-400 hover:text-blue-300">{copied ? t("create.copied") : t("create.copyXdr")}</button>
+          <label htmlFor="cosigned-xdr" className="text-sm text-slate-400">{t("create.cosignedXdr")}</label>
+          <textarea id="cosigned-xdr" value={cosignedXdr} onChange={event => setCosignedXdr(event.target.value)} rows={4} placeholder={t("create.cosignedPlaceholder")} className={`${inputClass} font-mono text-xs resize-none`} />
+        </>}
+      </div>}
+      <div className="flex flex-col-reverse sm:flex-row gap-3"><button type="button" onClick={() => { resetCosign(); setStep("edit"); }} disabled={submitting} className="flex-1 py-3 border border-[#1a2535] text-slate-300 rounded-lg font-semibold disabled:opacity-60">{t("create.edit")}</button>{isCosponsored
+        ? <button type="button" onClick={() => void handleSubmitCosigned()} disabled={!address || submitting || USE_FIXTURE || !cosignXdr || !cosignedXdr.trim()} className="flex-1 py-3 bg-blue-600 text-white rounded-lg font-semibold disabled:cursor-not-allowed disabled:opacity-50">{submitting && cosignXdr ? t("create.submitting") : t("create.sign")}</button>
+        : <button type="button" onClick={() => void handleSubmit()} disabled={!address || submitting || USE_FIXTURE} className="flex-1 py-3 bg-blue-600 text-white rounded-lg font-semibold disabled:cursor-not-allowed disabled:opacity-50">{submitting ? t("create.submitting") : t("create.sign")}</button>}</div>
       <p className="text-xs text-slate-500 text-center">{t("create.fee")}</p>
     </section> : <form onSubmit={event => { event.preventDefault(); if (validateContractAddress() && textErrors.length === 0) setStep("review"); }} className="flex flex-col gap-6">
       {!form.description && (

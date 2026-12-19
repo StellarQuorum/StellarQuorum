@@ -4,6 +4,7 @@
 import type { Proposal as ChainProposal } from "@quorum/sdk";
 import type { Proposal, ProposalStatus } from "./types";
 import { USE_FIXTURE, createQuorumClient } from "./config";
+import { DEFAULT_CATEGORY, getProposalCategory } from "./proposal-metadata";
 
 /** Average Stellar ledger close time, used to estimate voting window dates. */
 const SECONDS_PER_LEDGER = 5;
@@ -207,8 +208,11 @@ export async function getProposals(): Promise<Proposal[]> {
   if (USE_FIXTURE) return PROPOSALS;
   const client = await createQuorumClient();
   const [proposals, latestLedger] = await Promise.all([client.getAllProposals(), client.getLatestLedger()]);
+  // Categories live in each proposal's metadata document (#636). Reads are
+  // cached per URI, so only proposals not seen before cost a lookup.
+  const categories = await Promise.all(proposals.map(p => getProposalCategory(p.metadataUri)));
   // Newest first, matching the fixture's "recent" ordering on the home page.
-  return proposals.map(p => toUiProposal(p, latestLedger)).reverse();
+  return proposals.map((p, index) => toUiProposal(p, latestLedger, Date.now(), undefined, categories[index])).reverse();
 }
 
 export async function getProposalById(id: string): Promise<Proposal | undefined> {
@@ -218,10 +222,11 @@ export async function getProposalById(id: string): Promise<Proposal | undefined>
   const client = await createQuorumClient();
   const [proposal, latestLedger] = await Promise.all([client.getProposal(BigInt(match[1])), client.getLatestLedger()]);
   if (!proposal) return undefined;
-  const [actions, cosponsors, conviction] = await Promise.all([
+  const [actions, cosponsors, conviction, category] = await Promise.all([
     client.getProposalActions(proposal.id),
     client.getCosponsors(proposal.id),
     client.getConviction(proposal.id),
+    getProposalCategory(proposal.metadataUri),
   ]);
   const actionStates = await Promise.all(actions.map(async action => ({
     description: `${action.functionName} call`,
@@ -231,7 +236,7 @@ export async function getProposalById(id: string): Promise<Proposal | undefined>
     allowed: await client.isTargetAllowed(action.targetContractId),
   })));
   const uiProposal = {
-    ...toUiProposal(proposal, latestLedger, Date.now(), conviction ?? undefined),
+    ...toUiProposal(proposal, latestLedger, Date.now(), conviction ?? undefined, category),
     actions: actionStates,
     cosponsors,
   };
@@ -241,11 +246,13 @@ export async function getProposalById(id: string): Promise<Proposal | undefined>
 }
 
 /**
- * Maps a contract proposal onto the UI shape. The contract stores no category,
- * actions or per-vote history, and counts time in ledgers, so those fields are
- * filled with neutral defaults and ledger-based date estimates.
+ * Maps a contract proposal onto the UI shape. The contract stores no actions
+ * or per-vote history, and counts time in ledgers, so those fields are filled
+ * with neutral defaults and ledger-based date estimates. The category comes
+ * from the proposal's metadata document (#636); callers read it with
+ * getProposalCategory() and it falls back to "General".
  */
-export function toUiProposal(p: ChainProposal, latestLedger: number, now = Date.now(), conviction?: Proposal["conviction"]): Proposal {
+export function toUiProposal(p: ChainProposal, latestLedger: number, now = Date.now(), conviction?: Proposal["conviction"], category: string = DEFAULT_CATEGORY): Proposal {
   const ledgerTime = (ledger: number) =>
     new Date(now + (ledger - latestLedger) * SECONDS_PER_LEDGER * 1000).toISOString();
   return {
@@ -265,7 +272,7 @@ export function toUiProposal(p: ChainProposal, latestLedger: number, now = Date.
     againstVotes: Number(p.againstVotes),
     abstainVotes: Number(p.abstainVotes),
     quorumRequired: Number(p.quorumRequired),
-    category: "General",
+    category,
     actions: [],
     votes: [],
     conviction,

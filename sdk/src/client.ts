@@ -968,6 +968,30 @@ export class QuorumClient {
   }
 
   /**
+   * Builds signable XDR for `create_signaling_proposal` (issue #637).
+   *
+   * A signaling proposal records the community's position and carries no
+   * on-chain actions; it is never executed. `source` pays the fee and defaults
+   * to `proposer`.
+   */
+  async buildCreateSignalingProposal(
+    proposer: string,
+    title: string,
+    description: string,
+    metadataUri = '',
+    source?: string,
+  ): Promise<string> {
+    return this.buildGovernanceTransaction(
+      source ?? proposer,
+      'create_signaling_proposal',
+      new Address(proposer).toScVal(),
+      nativeToScVal(title, { type: 'string' }),
+      nativeToScVal(description, { type: 'string' }),
+      nativeToScVal(metadataUri, { type: 'string' }),
+    );
+  }
+
+  /**
    * Builds signable XDR for `veto(guardian, proposal_id, reason)` (#453).
    * The connected guardian must authorize the transaction. The reason must be
    * non-empty and no longer than the contract limit.
