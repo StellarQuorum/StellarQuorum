@@ -519,15 +519,19 @@ export class QuorumClient {
   /**
    * Every proposal created by `proposer`, oldest first.
    *
-   * The contract view takes no pagination arguments: it reads the proposer's
-   * index and returns the full list in one simulation, so no offset or limit
-   * is offered here. Proposals missing from storage are skipped on-chain.
+   * Proposals missing from storage are skipped on-chain.
    *
    * @param proposer Stellar address of the proposer.
    */
-  async getProposalsByProposer(proposer: string, options?: ReadOptions): Promise<Proposal[]> {
-    return this.cache.read('getProposalsByProposer', [proposer], options, async () => {
-      const raw = await this.simulate<RawProposal[]>('get_proposals_by_proposer', new Address(proposer).toScVal());
+  async getProposalsByProposer(proposer: string, options?: GetProposalsOptions): Promise<Proposal[]> {
+    const offset = options?.offset ?? 0;
+    const limit = options?.limit ?? 100;
+    return this.cache.read('getProposalsByProposer', [proposer, offset, limit], options, async () => {
+      const raw = await this.simulate<RawProposal[]>('get_proposals_by_proposer',
+        new Address(proposer).toScVal(),
+        offset === 0 ? xdr.ScVal.scvVoid() : nativeToScVal(offset, { type: 'u64' }),
+        limit === 100 ? xdr.ScVal.scvVoid() : nativeToScVal(limit, { type: 'u32' }),
+      );
       return raw.map(decodeProposal);
     });
   }
@@ -1353,20 +1357,20 @@ export class QuorumClient {
   }
 
   /**
-   * Aggregate governance stats: proposal counts by terminal status, total supply,
-   * and participation rate.
+   * Aggregate governance proposal counts and the total number of votes cast.
    */
   async getGovernanceStats(options?: ReadOptions): Promise<GovernanceStats> {
     const raw = await this.simulate<RawGovernanceStats>('get_governance_stats');
     return {
       totalProposals: Number(raw.total_proposals),
-      activeProposals: Number(raw.active_proposals),
-      queuedProposals: Number(raw.queued_proposals),
-      executedProposals: Number(raw.executed_proposals),
-      failedProposals: Number(raw.failed_proposals),
-      cancelledProposals: Number(raw.cancelled_proposals ?? 0),
-      expiredProposals: Number(raw.expired_proposals ?? 0),
-      vetoedProposals: Number(raw.vetoed_proposals ?? 0),
+      activeProposals: Number(raw.active),
+      queuedProposals: Number(raw.queued),
+      executedProposals: Number(raw.executed),
+      failedProposals: Number(raw.failed),
+      cancelledProposals: Number(raw.cancelled),
+      expiredProposals: Number(raw.expired),
+      vetoedProposals: Number(raw.vetoed),
+      votesCast: BigInt(raw.votes_cast),
     };
   }
 }
@@ -1443,13 +1447,14 @@ interface RawConfig {
 
 interface RawGovernanceStats {
   total_proposals: number | bigint;
-  active_proposals: number | bigint;
-  queued_proposals: number | bigint;
-  executed_proposals: number | bigint;
-  failed_proposals: number | bigint;
-  cancelled_proposals?: number | bigint;
-  expired_proposals?: number | bigint;
-  vetoed_proposals?: number | bigint;
+  active: number | bigint;
+  queued: number | bigint;
+  executed: number | bigint;
+  failed: number | bigint;
+  cancelled: number | bigint;
+  expired: number | bigint;
+  vetoed: number | bigint;
+  votes_cast: number | bigint;
 }
 
 interface RawConvictionTally {

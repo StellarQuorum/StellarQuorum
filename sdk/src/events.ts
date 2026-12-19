@@ -352,6 +352,11 @@ function struct(value: xdr.ScVal, topic: string): Record<string, unknown> {
   return native as Record<string, unknown>;
 }
 
+function scalar(value: xdr.ScVal, topic: string): unknown {
+  try { return scValToNative(value); }
+  catch (error) { throw new EventDecodeError(topic, `value is not decodable (${error instanceof Error ? error.message : String(error)})`); }
+}
+
 function field<T>(raw: Record<string, unknown>, key: string, topic: string): T {
   const value = raw[key];
   if (value === undefined || value === null) {
@@ -386,7 +391,14 @@ export function decodeEvent(event: RawContractEvent): QuorumEvent | null {
   if (topic === null) return null;
   if (!(EVENT_TOPICS as readonly string[]).includes(topic)) return null;
 
-  const raw = struct(event.value, topic);
+  const raw = topic === 'transfer' || topic === 'mint' || topic === 'burn' || topic === 'approve'
+    ? {}
+    : struct(event.value, topic);
+  const tokenAmount = () => scalar(event.value, topic) as bigint;
+  const topicAddress = (index: number) => {
+    const value = event.topic[index];
+    return scValToNative(value) as string;
+  };
 
   switch (topic) {
     case 'delegated':
@@ -456,31 +468,22 @@ export function decodeEvent(event: RawContractEvent): QuorumEvent | null {
     case 'transfer':
       return {
         type: 'transfer',
-        from: field<string>(raw, 'from', topic),
-        to: field<string>(raw, 'to', topic),
-        amount: field<bigint>(raw, 'amount', topic),
+        from: topicAddress(1), to: topicAddress(2), amount: tokenAmount(),
       };
     case 'mint':
       return {
         type: 'mint',
-        to: field<string>(raw, 'to', topic),
-        amount: field<bigint>(raw, 'amount', topic),
-        totalSupply: field<bigint>(raw, 'total_supply', topic),
+        to: topicAddress(1), amount: tokenAmount(), totalSupply: 0n,
       };
     case 'burn':
       return {
         type: 'burn',
-        from: field<string>(raw, 'from', topic),
-        amount: field<bigint>(raw, 'amount', topic),
-        totalSupply: field<bigint>(raw, 'total_supply', topic),
+        from: topicAddress(1), amount: tokenAmount(), totalSupply: 0n,
       };
     case 'approve':
       return {
         type: 'approve',
-        owner: field<string>(raw, 'owner', topic),
-        spender: field<string>(raw, 'spender', topic),
-        amount: field<bigint>(raw, 'amount', topic),
-        expirationLedger: field<number>(raw, 'expiration_ledger', topic),
+        owner: topicAddress(1), spender: topicAddress(2), amount: tokenAmount(), expirationLedger: 0,
       };
     case 'admin_transferred':
       return {

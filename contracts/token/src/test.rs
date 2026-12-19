@@ -66,6 +66,33 @@ fn initialize_accepts_zero_supply_for_later_minting() {
 }
 
 #[test]
+fn initialize_rejects_empty_and_oversized_metadata() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let make = |name: String, symbol: String| {
+        let id = env.register(QuorumToken, ());
+        QuorumTokenClient::new(&env, &id).try_initialize(&admin, &name, &symbol, &7, &0)
+    };
+    assert_eq!(make(String::from_str(&env, ""), String::from_str(&env, "Q")), Err(Ok(TokenError::EmptyName)));
+    assert_eq!(make(String::from_str(&env, "Q"), String::from_str(&env, "")), Err(Ok(TokenError::EmptySymbol)));
+    let long_name = String::from_bytes(&env, &[b'n'; 65]);
+    let long_symbol = String::from_bytes(&env, &[b'S'; 13]);
+    assert_eq!(make(long_name, String::from_str(&env, "Q")), Err(Ok(TokenError::NameTooLong)));
+    assert_eq!(make(String::from_str(&env, "Q"), long_symbol), Err(Ok(TokenError::SymbolTooLong)));
+}
+
+#[test]
+fn initialize_accepts_metadata_boundaries() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let id = env.register(QuorumToken, ());
+    let token = QuorumTokenClient::new(&env, &id);
+    token.initialize(&admin, &String::from_bytes(&env, &[b'n'; 64]), &String::from_bytes(&env, &[b'S'; 12]), &7, &0);
+}
+
+#[test]
 fn initialize_rejects_negative_supply_and_decimals_above_eighteen() {
     let env = Env::default();
     env.mock_all_auths();

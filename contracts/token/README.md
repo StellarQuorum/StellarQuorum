@@ -1,5 +1,11 @@
 # QUORUM Token Contract
 
+## SEP-41 events and metadata
+
+Transfer, mint, burn, and approval events follow SEP-41: participant addresses
+are event topics and the token amount is the event data. Approval expiry remains
+available through the contract's allowance state. Token metadata must be
+non-empty, with names limited to 64 UTF-8 bytes and symbols to 12 bytes.
 SEP-41 compatible governance token for the Quorum protocol.
 
 ## Functions

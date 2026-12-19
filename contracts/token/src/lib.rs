@@ -22,7 +22,14 @@ pub enum TokenError {
     /// Returned by any function that requires the token to be initialized when
     /// it has not been set up yet (issue #436).
     NotInitialized        = 14,
+    EmptyName             = 15,
+    NameTooLong           = 16,
+    EmptySymbol           = 17,
+    SymbolTooLong         = 18,
 }
+
+const MAX_NAME_BYTES: u32 = 64;
+const MAX_SYMBOL_BYTES: u32 = 12;
 
 /// A balance recorded at the ledger on which it changed.
 ///
@@ -228,6 +235,10 @@ impl QuorumToken {
         if env.storage().instance().has(&DataKey::Admin) { return Err(TokenError::AlreadyInitialized); }
         if initial_supply < 0 { return Err(TokenError::InvalidSupply); }
         if decimals > MAX_DECIMALS { return Err(TokenError::InvalidDecimals); }
+        if name.len() == 0 { return Err(TokenError::EmptyName); }
+        if name.len() > MAX_NAME_BYTES { return Err(TokenError::NameTooLong); }
+        if symbol.len() == 0 { return Err(TokenError::EmptySymbol); }
+        if symbol.len() > MAX_SYMBOL_BYTES { return Err(TokenError::SymbolTooLong); }
         admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Name, &name);
@@ -240,7 +251,7 @@ impl QuorumToken {
         // reconstructible from events alone, with no special-case for deploy.
         env.events().publish(
             (Symbol::new(&env, "mint"), admin.clone()),
-            Mint { to: admin, amount: initial_supply, total_supply: initial_supply },
+            initial_supply,
         );
         Ok(())
     }
@@ -412,7 +423,7 @@ impl QuorumToken {
 
         env.events().publish(
             (Symbol::new(&env, "burn"), from.clone()),
-            Burn { from, amount, total_supply },
+            amount,
         );
         Ok(())
     }
@@ -432,7 +443,7 @@ impl QuorumToken {
 
         env.events().publish(
             (Symbol::new(&env, "mint"), to.clone()),
-            Mint { to, amount, total_supply },
+            amount,
         );
         Ok(())
     }
@@ -455,7 +466,7 @@ impl QuorumToken {
 
         env.events().publish(
             (Symbol::new(&env, "burn"), from.clone()),
-            Burn { from, amount, total_supply },
+            amount,
         );
         Ok(())
     }
@@ -483,7 +494,7 @@ impl QuorumToken {
 
         env.events().publish(
             (Symbol::new(&env, "approve"), owner.clone(), spender.clone()),
-            Approve { owner, spender, amount, expiration_ledger },
+            amount,
         );
         Ok(())
     }
@@ -776,7 +787,7 @@ impl QuorumToken {
 
         env.events().publish(
             (Symbol::new(env, "transfer"), from.clone(), to.clone()),
-            Transfer { from: from.clone(), to: to.clone(), amount },
+            amount,
         );
         Ok(())
     }
