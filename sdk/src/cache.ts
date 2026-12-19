@@ -6,6 +6,13 @@ interface Entry {
   pending: boolean;
 }
 
+/** Shorter default TTLs for ledger-dependent reads (issue #608). */
+export const DEFAULT_METHOD_TTL_MS: Partial<Record<ReadMethod, number>> = {
+  getProposalPhase: 2_000,
+  getQuorumProgress: 2_000,
+  hasReachedQuorum: 2_000,
+};
+
 /** Per-client bounded cache. Failed reads and caller-owned objects never enter it. */
 export class ReadCache {
   private readonly entries = new Map<string, Entry>();
@@ -33,7 +40,11 @@ export class ReadCache {
   async read<T>(method: ReadMethod, args: readonly unknown[], options: ReadOptions | undefined, request: () => Promise<T>): Promise<T> {
     const key = this.key(method, args);
     if (options?.invalidateCache) this.entries.delete(key);
-    const ttl = this.config?.methodTtlMs?.[method] ?? this.config?.ttlMs ?? 5_000;
+    const baseTtl = this.config?.ttlMs ?? 5_000;
+    const defaultMethodTtl = DEFAULT_METHOD_TTL_MS[method];
+    const ttl =
+      this.config?.methodTtlMs?.[method] ??
+      (defaultMethodTtl !== undefined ? Math.min(baseTtl, defaultMethodTtl) : baseTtl);
     if (!this.config?.enabled || options?.bypassCache || ttl === 0) return request();
     const hit = this.entries.get(key);
     if (hit && !hit.pending && hit.expiresAt > Date.now()) return structuredClone(hit.value) as T;

@@ -277,3 +277,22 @@ for the versioning policy and release checklist.
 ## License
 
 MIT
+
+## Restoring Archived Entries
+
+Soroban ledger entries that remain untouched past their TTL are archived. When a read or transaction builder encounters archived entries during simulation, the SDK throws a `RestoreRequiredError` carrying the RPC `restorePreamble`.
+
+Use `buildRestore(source, err.restorePreamble)` to build a signable `RestoreFootprint` transaction, sign and submit it, and then retry the original call:
+
+```ts
+import { RestoreRequiredError } from '@stellarquorum/sdk';
+
+try {
+  const xdr = await client.buildVote(voter, proposalId, 1);
+} catch (err) {
+  if (err instanceof RestoreRequiredError) {
+    const restoreXdr = await client.buildRestore(voter, err.restorePreamble);
+    // Sign and submit restoreXdr with the user's wallet, then retry buildVote.
+  }
+}
+```

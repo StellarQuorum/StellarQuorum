@@ -1,3 +1,5 @@
+import type { rpc } from '@stellar/stellar-sdk';
+
 /**
  * Mirror of `GovernanceError` in contracts/governance/src/lib.rs.
  *
@@ -165,4 +167,60 @@ export function parseGovernanceError(error: unknown): GovernanceError | undefine
 export function parseTokenError(error: unknown): TokenError | undefined {
   const code = contractErrorCode(error);
   return code !== undefined && code in TokenError ? code : undefined;
+}
+
+/** Human-readable descriptions for every on-chain token error code. */
+export const TOKEN_ERROR_MESSAGES: Readonly<Record<TokenError, string>> = {
+  [TokenError.AlreadyInitialized]: 'The token contract is already initialized',
+  [TokenError.Unauthorized]: 'The caller is not authorized',
+  [TokenError.InsufficientBalance]: 'Insufficient token balance',
+  [TokenError.InsufficientAllowance]: 'Insufficient token allowance',
+  [TokenError.InvalidAmount]: 'The token amount is invalid',
+  [TokenError.Overflow]: 'A token calculation overflowed',
+  [TokenError.InvalidExpiration]: 'The allowance expiration ledger is invalid',
+  [TokenError.InvalidSupply]: 'The token supply is invalid',
+  [TokenError.InvalidDecimals]: 'The token decimals value is invalid',
+  [TokenError.InvalidDuration]: 'The lock duration is invalid',
+  [TokenError.AlreadyStaked]: 'The account already has an active stake',
+  [TokenError.NotStaked]: 'The account has no active stake',
+  [TokenError.LockNotExpired]: 'The stake lock period has not expired',
+  [TokenError.NotInitialized]: 'The token contract has not been initialized',
+};
+
+/** A typed error for token contract simulation failures. */
+export class TokenContractError extends Error {
+  readonly code: TokenError;
+
+  constructor(code: TokenError, message = TOKEN_ERROR_MESSAGES[code]) {
+    super(message);
+    this.name = 'TokenContractError';
+    this.code = code;
+  }
+}
+
+/** Map a numeric contract code to the SDK's exhaustive token error enum. */
+export function tokenErrorFromCode(code: number): TokenError | undefined {
+  return Object.prototype.hasOwnProperty.call(TOKEN_ERROR_MESSAGES, code)
+    ? code as TokenError
+    : undefined;
+}
+
+/**
+ * Thrown when Soroban RPC simulation detects archived ledger entries that
+ * must be restored before the contract call can succeed.
+ */
+export class RestoreRequiredError extends Error {
+  readonly method: string;
+  readonly restorePreamble: rpc.Api.SimulateTransactionRestoreResponse['restorePreamble'];
+
+  constructor(
+    method: string,
+    restorePreamble: rpc.Api.SimulateTransactionRestoreResponse['restorePreamble'],
+    message = `Simulation of ${method} requires restoring archived ledger entries`,
+  ) {
+    super(message);
+    this.name = 'RestoreRequiredError';
+    this.method = method;
+    this.restorePreamble = restorePreamble;
+  }
 }

@@ -108,7 +108,9 @@ export type ReadMethod =
   | 'balance' | 'getPastBalance' | 'allowance' | 'totalSupply'
   | 'getProposalsByProposer' | 'getPastTotalSupply'
   | 'lockedBalance' | 'spendableBalance' | 'getProposalActions' | 'getCosponsors'
-  | 'isTargetAllowed' | 'stakeInfo' | 'getConviction' | 'getGovernanceStats';
+  | 'isTargetAllowed' | 'stakeInfo' | 'getConviction' | 'getGovernanceStats'
+  | 'getDelegate' | 'getPastVotes' | 'previewStakeBoost'
+  | 'getProposalPhase' | 'getQuorumProgress' | 'hasReachedQuorum';
 
 export interface ReadCacheConfig {
   enabled: boolean;
