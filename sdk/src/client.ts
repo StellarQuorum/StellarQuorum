@@ -2,7 +2,7 @@ import { rpc, Contract, Transaction, TransactionBuilder, BASE_FEE, nativeToScVal
 import type { Proposal, ProposalAction, StakeInfo, ConvictionTally, GovernanceConfig, ContractVersions, QuorumClientConfig, VoteSupport, GetProposalsOptions, ProposalStatus, ProposalPhase, TransactionConfirmationOptions, WaitForStatusOptions, FeeEstimate, ReadMethod, ReadOptions, GovernanceStats } from './types.js';
 import { ReadCache } from './cache.js';
 import { SimulationBatcher, postSimulationBatch } from './batch.js';
-import { GovernanceContractError, GOVERNANCE_ERROR_MESSAGES, GovernanceError, governanceErrorFromCode, parseGovernanceError, RpcTimeoutError, TransactionFailedError, contractErrorCode } from './errors.js';
+import { GovernanceContractError, GOVERNANCE_ERROR_MESSAGES, GovernanceError, governanceErrorFromCode, parseGovernanceError, RpcTimeoutError, TokenContractError, TOKEN_ERROR_MESSAGES, TokenError, TransactionFailedError, contractErrorCode, tokenErrorFromCode } from './errors.js';
 import { decodeEvent } from './events.js';
 import type { DelegatedEvent, ProposalVetoedEvent } from './events.js';
 
@@ -133,15 +133,118 @@ export class ProposalStatusTimeoutError extends Error {
   }
 }
 
-export function mapGovernanceSimulationError(method: string, raw: unknown): Error {
-  const message = raw instanceof Error ? raw.message : String(raw);
-  const code = contractErrorCode(message);
-  const namedCode = Object.entries(GovernanceError).find(([name, value]) =>
-    typeof value === 'number' && message.includes(name),
-  )?.[1];
-  const governanceCode = code === undefined ? namedCode as GovernanceError | undefined : governanceErrorFromCode(code);
-  if (governanceCode === undefined) return new Error(`Simulation of ${method} failed: ${message}`);
+function simulationErrorMessage(raw: unknown): string {
+  if (raw instanceof Error) return raw.message;
+  if (typeof raw === 'object' && raw !== null && 'error' in raw) {
+    const value = (raw as { error?: unknown }).error;
+    if (typeof value === 'string') return value;
+  }
+  return String(raw);
+}
 
+function contractAddressFromXdr(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    return Address.fromScAddress(xdr.ScAddress.fromXDR(value, 'base64')).toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function contractAddressFromEvent(event: unknown): string | undefined {
+  if (typeof event !== 'object' || event === null) return undefined;
+  const anyEvent = event as { contractId?: unknown; contract?: unknown };
+  const contractId = anyEvent.contractId;
+  if (typeof contractId === 'string') return contractId;
+  if (contractId && typeof (contractId as { toString?: unknown }).toString === 'function') {
+    const asString = (contractId as { toString: () => string }).toString();
+    if (asString.startsWith('C')) return asString;
+  }
+  if (contractId && typeof (contractId as { address?: unknown }).address === 'function') {
+    try {
+      return ((contractId as { address: () => string }).address());
+    } catch {
+      // ignore
+    }
+  }
+  const parsed = contractAddressFromXdr(contractId);
+  if (parsed) return parsed;
+  if (typeof anyEvent.contract === 'string') return anyEvent.contract;
+  return undefined;
+}
+
+function simulationContractAddress(raw: unknown): string | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const candidate = raw as { error?: unknown; events?: unknown; result?: { events?: unknown } };
+  const events = Array.isArray(candidate.events)
+    ? candidate.events
+    : Array.isArray(candidate.result?.events)
+      ? candidate.result?.events
+      : [];
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const addr = contractAddressFromEvent(events[i]);
+    if (addr) return addr;
+  }
+  return undefined;
+}
+
+export function mapSimulationError(
+  method: string,
+  raw: unknown,
+  context?: { governanceContractId?: string; tokenContractId?: string; calledContractId?: string },
+): Error {
+  const message = simulationErrorMessage(raw);
+  const code = contractErrorCode(message);
+  const source = simulationContractAddress(raw);
+  const governanceId = context?.governanceContractId;
+  const tokenId = context?.tokenContractId;
+  const calledId = context?.calledContractId;
+
+  const governanceCode = code !== undefined ? governanceErrorFromCode(code) : undefined;
+  const tokenCode = code !== undefined ? tokenErrorFromCode(code) : undefined;
+
+  const fromToken = source !== undefined && tokenId !== undefined && source === tokenId;
+  const fromGovernance = source !== undefined && governanceId !== undefined && source === governanceId;
+  const calledToken = calledId !== undefined && tokenId !== undefined && calledId === tokenId;
+  const calledGovernance = calledId !== undefined && governanceId !== undefined && calledId === governanceId;
+
+  if (fromToken && tokenCode !== undefined) {
+    return new TokenContractError(tokenCode, `Simulation of ${method} failed: ${TOKEN_ERROR_MESSAGES[tokenCode]} (${message})`);
+  }
+  if (fromGovernance && governanceCode !== undefined) {
+    return mapGovernanceCodeToError(method, governanceCode, message);
+  }
+  if (fromToken && tokenCode === undefined) {
+    return new Error(`Simulation of ${method} failed: ${message}`);
+  }
+  if (fromGovernance && governanceCode === undefined) {
+    return new Error(`Simulation of ${method} failed: ${message}`);
+  }
+  if (tokenCode !== undefined && governanceCode === undefined) {
+    return new TokenContractError(tokenCode, `Simulation of ${method} failed: ${TOKEN_ERROR_MESSAGES[tokenCode]} (${message})`);
+  }
+  if (governanceCode !== undefined && tokenCode === undefined) {
+    return mapGovernanceCodeToError(method, governanceCode, message);
+  }
+  if (tokenCode !== undefined && governanceCode !== undefined) {
+    if (calledToken && !calledGovernance) {
+      return new TokenContractError(tokenCode, `Simulation of ${method} failed: ${TOKEN_ERROR_MESSAGES[tokenCode]} (${message})`);
+    }
+    if (calledGovernance && !calledToken) {
+      // Ambiguous numeric code surfaced through a governance call with no
+      // source-contract evidence (e.g. token failure during cross-contract
+      // invocation). Do not misreport it as a governance error.
+      return new Error(`Simulation of ${method} failed: ${message}`);
+    }
+    if (governanceId && tokenId && governanceId === tokenId) {
+      return mapGovernanceCodeToError(method, governanceCode, message);
+    }
+    return new Error(`Simulation of ${method} failed: ${message}`);
+  }
+  return new Error(`Simulation of ${method} failed: ${message}`);
+}
+
+function mapGovernanceCodeToError(method: string, governanceCode: GovernanceError, message: string): Error {
   const detail = `Simulation of ${method} failed: ${GOVERNANCE_ERROR_MESSAGES[governanceCode]} (${message})`;
   switch (governanceCode) {
     case GovernanceError.ProposalNotFound: return new ProposalNotFoundError(undefined, detail);
@@ -151,6 +254,10 @@ export function mapGovernanceSimulationError(method: string, raw: unknown): Erro
     case GovernanceError.Unauthorized: return new UnauthorizedError(detail);
     default: return new GovernanceContractError(governanceCode, detail);
   }
+}
+
+export function mapGovernanceSimulationError(method: string, raw: unknown): Error {
+  return mapSimulationError(method, raw);
 }
 
 export class QuorumClient {
@@ -326,6 +433,14 @@ export class QuorumClient {
     });
   }
 
+  /** Ledgers of checkpoint history retained by the token for snapshot reads. */
+  async getCheckpointRetention(options?: ReadOptions): Promise<number> {
+    return this.cache.read('getCheckpointRetention', [], options, async () => {
+      const token = await this.tokenContract(options);
+      return this.simulateOn<number>(token, 'checkpoint_retention');
+    });
+  }
+
   async getConfig(options?: ReadOptions): Promise<GovernanceConfig> {
     return this.cache.read('getConfig', [], options, async () => {
       const raw = await this.simulate<RawConfig>('get_config');
@@ -490,14 +605,18 @@ export class QuorumClient {
             nativeToScVal(chunkLimit, { type: 'u32' }),
           );
           const decoded = raw.map(decodeProposal);
-          this.getProposalsSupported = true;
+            this.getProposalsSupported = true;
           results.push(...decoded);
           if (decoded.length < chunkLimit) break;
           nextStart += chunkLimit;
         }
         return results;
-      } catch {
-        this.getProposalsSupported = false;
+      } catch (error) {
+        if (isMissingFunctionError(error)) {
+          this.getProposalsSupported = false;
+        } else {
+          throw error;
+        }
       }
     }
 
@@ -678,7 +797,11 @@ export class QuorumClient {
     const request = async (): Promise<T> => {
       const simulation = await this.read(`simulate:${method}`, () => this.server.simulateTransaction(tx));
       if (rpc.Api.isSimulationError(simulation)) {
-        throw new Error(`Simulation of ${method} failed: ${simulation.error}`);
+        throw mapSimulationError(method, simulation, {
+          governanceContractId: this.config.governanceContractId,
+          tokenContractId: this.token?.contractId() ?? this.config.tokenContractId,
+          calledContractId: contract.contractId(),
+        });
       }
       if (!simulation.result) {
         throw new Error(`Simulation of ${method} returned no result`);
@@ -853,7 +976,11 @@ export class QuorumClient {
       const prepared = await this.server.prepareTransaction(tx);
       return prepared.toXDR();
     } catch (error) {
-      throw mapGovernanceSimulationError(method, error);
+      throw mapSimulationError(method, error, {
+        governanceContractId: this.config.governanceContractId,
+        tokenContractId: this.token?.contractId() ?? this.config.tokenContractId,
+        calledContractId: this.governance.contractId(),
+      });
     }
   }
 
@@ -876,8 +1003,11 @@ export class QuorumClient {
       const prepared = await this.server.prepareTransaction(tx);
       return prepared.toXDR();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`Simulation of ${method} failed: ${message}`);
+      throw mapSimulationError(method, error, {
+        governanceContractId: this.config.governanceContractId,
+        tokenContractId: token.contractId(),
+        calledContractId: token.contractId(),
+      });
     }
   }
 
@@ -1382,6 +1512,19 @@ function isTransientRpcError(error: unknown): boolean {
     || candidate.code === 'ECONNRESET'
     || candidate.code === 'ETIMEDOUT'
     || /(?:timeout|temporar|network|fetch failed|rate limit|try again)/i.test(candidate.message ?? '');
+}
+
+function isMissingFunctionError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('non-existent contract function') ||
+    lower.includes('non existent contract function') ||
+    lower.includes('function not found') ||
+    lower.includes('missing value') ||
+    (lower.includes('not found') && lower.includes('function')) ||
+    lower.includes('unknown function')
+  );
 }
 
 function isTimeoutError(error: unknown): boolean {

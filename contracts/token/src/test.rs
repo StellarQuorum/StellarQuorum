@@ -1163,6 +1163,15 @@ fn supply_changes_in_one_ledger_collapse_to_the_closing_supply() {
 }
 
 #[test]
+fn checkpoint_retention_reports_the_contract_window() {
+    let env = Env::default();
+    let (_admin, token) = deploy(&env);
+
+    assert_eq!(token.checkpoint_retention(), 17_280 * 60);
+}
+
+
+#[test]
 fn a_refused_mint_writes_no_supply_checkpoint() {
     let env = Env::default();
     env.ledger().set_sequence_number(10);

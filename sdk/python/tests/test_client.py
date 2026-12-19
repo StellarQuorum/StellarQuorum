@@ -139,9 +139,39 @@ def test_config_matches_typescript_fixture(rpc):
     expected = {
         **FIXTURE["config"]["expected"],
         "proposal_threshold": int(FIXTURE["config"]["expected"]["proposal_threshold"]),
+        "guardian": FIXTURE["config"]["expected"].get("guardian", ""),
+        "execution_grace_period": FIXTURE["config"]["expected"].get("execution_grace_period", 0),
+        "paused": FIXTURE["config"]["expected"].get("paused", False),
+        "proposal_deposit": int(FIXTURE["config"]["expected"].get("proposal_deposit", 0)),
+        "proposer_cooldown": FIXTURE["config"]["expected"].get("proposer_cooldown", 0),
     }
     assert asdict(client.get_config()) == expected
     assert state["calls"][0][:2] == ("get_config", [])
+
+
+def test_config_decodes_current_contract_shape_with_extra_fields(rpc):
+    client, state = rpc
+    # Extend the shared fixture with the fields added by the current contract.
+    value = xdr.SCVal.from_xdr(FIXTURE["config"]["xdr"])
+    extended = list(value.map.sc_map)
+    extended.extend([
+        xdr.SCMapEntry(scval.to_symbol("guardian"), scval.to_address(FIXTURE["voter"])),
+        xdr.SCMapEntry(scval.to_symbol("execution_grace_period"), scval.to_uint32(17280)),
+        xdr.SCMapEntry(scval.to_symbol("paused"), scval.to_bool(True)),
+        xdr.SCMapEntry(scval.to_symbol("proposal_deposit"), scval.to_int128(500)),
+        xdr.SCMapEntry(scval.to_symbol("proposer_cooldown"), scval.to_uint32(60)),
+        xdr.SCMapEntry(scval.to_symbol("unexpected_future_field"), scval.to_uint32(7)),
+    ])
+    value = xdr.SCVal.scv_map(xdr.SCMap(extended))
+    state["reply"] = lambda method, args: result(value.to_xdr())
+
+    config = client.get_config()
+    assert config.guardian == FIXTURE["voter"]
+    assert config.execution_grace_period == 17280
+    assert config.paused is True
+    assert config.proposal_deposit == 500
+    assert config.proposer_cooldown == 60
+
 
 
 @pytest.mark.parametrize("vote", FIXTURE["votes"])

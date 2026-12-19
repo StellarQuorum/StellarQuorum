@@ -126,6 +126,41 @@ export function governanceErrorFromCode(code: number): GovernanceError | undefin
     : undefined;
 }
 
+/** Human-readable descriptions for every on-chain token error code. */
+export const TOKEN_ERROR_MESSAGES: Readonly<Record<TokenError, string>> = {
+  [TokenError.AlreadyInitialized]: 'The token contract is already initialized',
+  [TokenError.Unauthorized]: 'The caller is not authorized for this token action',
+  [TokenError.InsufficientBalance]: 'The account has insufficient token balance',
+  [TokenError.InsufficientAllowance]: 'The spender allowance is insufficient',
+  [TokenError.InvalidAmount]: 'The token amount is invalid',
+  [TokenError.Overflow]: 'A token calculation overflowed',
+  [TokenError.InvalidExpiration]: 'The allowance expiration is invalid',
+  [TokenError.InvalidSupply]: 'The token supply is invalid',
+  [TokenError.InvalidDecimals]: 'The token decimals value is invalid',
+  [TokenError.InvalidDuration]: 'The stake duration is invalid',
+  [TokenError.AlreadyStaked]: 'The account already has an active stake',
+  [TokenError.NotStaked]: 'The account has no active stake',
+  [TokenError.LockNotExpired]: 'The stake lock has not expired',
+  [TokenError.NotInitialized]: 'The token contract has not been initialized',
+};
+
+export class TokenContractError extends Error {
+  readonly code: TokenError;
+
+  constructor(code: TokenError, message = TOKEN_ERROR_MESSAGES[code]) {
+    super(message);
+    this.name = 'TokenContractError';
+    this.code = code;
+  }
+}
+
+export function tokenErrorFromCode(code: number): TokenError | undefined {
+  return Object.prototype.hasOwnProperty.call(TOKEN_ERROR_MESSAGES, code)
+    ? code as TokenError
+    : undefined;
+}
+
+
 export class RpcTimeoutError extends Error {
   constructor(operation: string, timeoutMs: number) {
     super(`${operation} timed out after ${timeoutMs}ms`);

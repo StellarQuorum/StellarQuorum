@@ -20,6 +20,7 @@ pub trait TokenInterface {
     fn delegate(env: Env, delegator: Address, delegatee: Address);
     fn transfer(env: Env, from: Address, to: Address, amount: i128);
     fn burn(env: Env, from: Address, amount: i128);
+    fn checkpoint_retention(env: Env) -> u32;
 }
 
 #[contracterror]

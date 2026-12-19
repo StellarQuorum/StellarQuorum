@@ -43,6 +43,11 @@ class GovernanceConfig:
     timelock_period: int
     proposal_threshold: int
     admin: str
+    guardian: str = ""
+    execution_grace_period: int = 0
+    paused: bool = False
+    proposal_deposit: int = 0
+    proposer_cooldown: int = 0
 
 
 @dataclass(frozen=True)

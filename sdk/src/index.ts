@@ -1,5 +1,5 @@
-export { QuorumClient, TESTNET, MAINNET, ProposalStatusTimeoutError, SUPPORTED_CONTRACT_VERSION_RANGE, mapGovernanceSimulationError } from './client.js';
-export { GovernanceContractError, GOVERNANCE_ERROR_MESSAGES, GovernanceError, TokenError, RpcTimeoutError, TransactionFailedError, contractErrorCode, governanceErrorFromCode, parseGovernanceError, parseTokenError } from './errors.js';
+export { QuorumClient, TESTNET, MAINNET, ProposalStatusTimeoutError, SUPPORTED_CONTRACT_VERSION_RANGE, mapGovernanceSimulationError, mapSimulationError } from './client.js';
+export { GovernanceContractError, GOVERNANCE_ERROR_MESSAGES, GovernanceError, TokenContractError, TOKEN_ERROR_MESSAGES, TokenError, RpcTimeoutError, TransactionFailedError, contractErrorCode, governanceErrorFromCode, parseGovernanceError, parseTokenError, tokenErrorFromCode } from './errors.js';
 export { EVENT_TOPICS, EventDecodeError, decodeEvent, decodeEvents } from './events.js';
 export type {
   ActionExecutedEvent,

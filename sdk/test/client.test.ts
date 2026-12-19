@@ -516,6 +516,117 @@ describe('governance and token history views', () => {
   });
 });
 
+describe('get_proposals fallback (issue #594)', () => {
+  let fresh: QuorumClient;
+  beforeEach(() => {
+    fresh = new QuorumClient({
+      ...TESTNET,
+      governanceContractId: CONTRACT,
+      tokenContractId: CONTRACT,
+    } as QuorumClientConfig);
+  });
+
+  it('rethrows transient failures and keeps get_proposals enabled', async () => {
+    fails('HostError: Error(WasmVm, MissingValue)');
+    await expect(fresh.getAllProposals()).rejects.toThrow(/get_proposals/);
+
+    simulate.mockReset();
+    returns(xdr.ScVal.scvVec([]));
+    await expect(fresh.getAllProposals()).resolves.toEqual([]);
+    expect(lastCall().method).toBe('get_proposals');
+  });
+
+  it('falls back only when get_proposals is missing on the contract', async () => {
+    fails('HostError: Error(WasmVm, MissingValue) non-existent contract function get_proposals');
+    returns(nativeToScVal(1n, { type: 'u64' }));
+    returns(proposalVal);
+
+    const proposals = await fresh.getAllProposals();
+    expect(proposals).toHaveLength(1);
+    expect(simulate.mock.calls.map((call) => {
+      const tx = call[0] as Transaction;
+      const func = (tx.operations[0] as { func: xdr.HostFunction }).func;
+      return (func.invokeContract as xdr.InvokeContractArgs).functionName.toString();
+    })).toEqual(['get_proposals', 'get_proposal_count', 'get_proposal']);
+
+    simulate.mockReset();
+    returns(nativeToScVal(0n, { type: 'u64' }));
+    await expect(fresh.getAllProposals()).resolves.toEqual([]);
+    expect((() => {
+      const tx = simulate.mock.calls[0][0] as Transaction;
+      const func = (tx.operations[0] as { func: xdr.HostFunction }).func;
+      return (func.invokeContract as xdr.InvokeContractArgs).functionName.toString();
+    })()).toBe('get_proposal_count');
+  });
+});
+
+describe('token error mapping (issue #595)', () => {
+  it('maps a token failure surfaced through a governance call to TokenContractError', async () => {
+    simulate.mockResolvedValueOnce({
+      error: 'HostError: Error(Contract, #3)',
+      events: [{ contractId: TOKEN }],
+    } as unknown as rpc.Api.SimulateTransactionResponse);
+
+    await expect(client.getProposalCount()).rejects.toMatchObject({
+      name: 'TokenContractError',
+      code: 3,
+      message: expect.stringContaining('insufficient token balance'),
+    });
+  });
+
+  it('does not misreport an ambiguous token failure as a governance error when source is unknown', async () => {
+    fails('HostError: Error(Contract, #3)');
+    const err = await client.getProposalCount().catch((e: unknown) => e) as Error & { code?: number };
+    expect(err).toBeInstanceOf(Error);
+    expect(err.name).not.toBe('ProposalNotFoundError');
+    expect(err.name).not.toBe('GovernanceContractError');
+    expect(err.message).toMatch(/Simulation of get_proposal_count failed/);
+  });
+
+  it('reports token InsufficientBalance during create_proposal as a token error', async () => {
+    const getAccount = jest.spyOn(rpc.Server.prototype, 'getAccount').mockResolvedValue(new Account(FEE_PAYER, '0'));
+    const prepare = jest.spyOn(rpc.Server.prototype, 'prepareTransaction').mockRejectedValue({
+      message: 'HostError: Error(Contract, #3)',
+      events: [{ contractId: TOKEN }],
+    });
+    try {
+      await expect(client.buildCreateProposal(VOTER, 't', 'd', '')).rejects.toMatchObject({
+        name: 'TokenContractError',
+        code: 3,
+      });
+    } finally {
+      getAccount.mockRestore();
+      prepare.mockRestore();
+    }
+  });
+
+  it('reports token InsufficientBalance during delegate as a token error', async () => {
+    const getAccount = jest.spyOn(rpc.Server.prototype, 'getAccount').mockResolvedValue(new Account(FEE_PAYER, '0'));
+    const prepare = jest.spyOn(rpc.Server.prototype, 'prepareTransaction').mockRejectedValue({
+      message: 'HostError: Error(Contract, #3)',
+      events: [{ contractId: TOKEN }],
+    });
+    try {
+      await expect(client.buildDelegate(VOTER, TOKEN, FEE_PAYER)).rejects.toMatchObject({
+        name: 'TokenContractError',
+        code: 3,
+      });
+    } finally {
+      getAccount.mockRestore();
+      prepare.mockRestore();
+    }
+  });
+});
+
+describe('checkpoint retention (issue #589)', () => {
+  it('reads checkpoint_retention from the token contract', async () => {
+    returns(nativeToScVal(1_036_800, { type: 'u32' }));
+    await expect(client.getCheckpointRetention()).resolves.toBe(1_036_800);
+    expect(callAddress()).toBe(CONTRACT);
+    expect(lastCall().method).toBe('checkpoint_retention');
+  });
+});
+
 describe('proposal veto history', () => {
   it('finds the veto event in the proposal timelock window and returns its guardian and reason', async () => {
     const guardian = VOTER;

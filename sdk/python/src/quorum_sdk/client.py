@@ -54,7 +54,26 @@ def _native(value: Any) -> Any:
 
 def _is_transient_error(exc: BaseException) -> bool:
     """Return True when *exc* looks like a transient HTTP failure (408/429/5xx)."""
+    status = getattr(exc, "status", None)
+    if status in (408, 429) or (isinstance(status, int) and status >= 500):
+        return True
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None) or getattr(response, "status", None)
+    if status in (408, 429) or (isinstance(status, int) and status >= 500):
+        return True
     return bool(_TRANSIENT_HTTP_RE.search(str(exc)))
+
+
+def _is_missing_function_error(exc: BaseException) -> bool:
+    message = str(exc).lower()
+    return (
+        "non-existent contract function" in message
+        or "non existent contract function" in message
+        or "function not found" in message
+        or ("not found" in message and "function" in message)
+        or "missing value" in message
+        or "unknown function" in message
+    )
 
 
 class QuorumClient:
@@ -172,7 +191,14 @@ class QuorumClient:
         return [proposal for proposal in proposals if proposal is not None]
 
     def get_config(self) -> GovernanceConfig:
-        return GovernanceConfig(**self._simulate("get_config"))
+        raw = self._simulate("get_config")
+        raw.setdefault("guardian", "")
+        raw.setdefault("execution_grace_period", 0)
+        raw.setdefault("paused", False)
+        raw.setdefault("proposal_deposit", 0)
+        raw.setdefault("proposer_cooldown", 0)
+        known = GovernanceConfig.__dataclass_fields__.keys()
+        return GovernanceConfig(**{k: raw[k] for k in known if k in raw})
 
     def get_vote(self, proposal_id: int, voter: str) -> VoteSupport | None:
         """0 = Against, 1 = For, 2 = Abstain; None means no recorded vote."""
@@ -245,6 +271,10 @@ class QuorumClient:
     def decimals(self) -> int:
         """Return the token's decimal places (u32; always 7 for QUORUM)."""
         return int(self._simulate_token("decimals"))
+
+    def checkpoint_retention(self) -> int:
+        """Return the token checkpoint retention window in ledgers."""
+        return int(self._simulate_token("checkpoint_retention"))
 
     def _build_transaction(self, source: str, method: str, *args: xdr.SCVal) -> str:
         """Build and simulate a write call, returning unsigned base64 XDR."""

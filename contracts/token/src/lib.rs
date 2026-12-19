@@ -275,6 +275,12 @@ impl QuorumToken {
         Self::value_at(&Self::supply_checkpoints(&env), ledger)
     }
 
+    /// Ledgers of checkpoint history retained for snapshot reads.
+    pub fn checkpoint_retention(env: Env) -> u32 {
+        Self::touch_instance(&env);
+        CHECKPOINT_RETENTION
+    }
+
     pub fn balance(env: Env, owner: Address) -> i128 {
         let key = DataKey::Balance(owner);
         match env.storage().persistent().get(&key) {
