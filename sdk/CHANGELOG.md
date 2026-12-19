@@ -7,7 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Node.js 20 or newer is required** (`engines.node` is now `>=20`, up from
+  `>=18`), matching the Node version CI tests on. Node 18 reached end of life
+  in April 2025. Installs on Node 18 print an engines warning, or fail with
+  `engine-strict`.
+
 ### Added
+
+- `createProposalAndWait(signedXdr)` submits a signed create-proposal
+  transaction and resolves to `{ id, txHash }`, and `decodeReturnValue<T>(response)`
+  decodes any confirmed transaction's return value.
+- `signal?: AbortSignal` on `WaitForStatusOptions` and
+  `TransactionConfirmationOptions`: aborting stops `waitForProposalStatus()` /
+  `submitAndWait()` promptly, rejects with the signal's reason, and makes no
+  further RPC calls.
 
 - Package-local README with installation, configuration, first-call guidance,
   and an explicit method support matrix.

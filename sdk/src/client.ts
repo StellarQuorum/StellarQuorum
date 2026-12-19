@@ -433,14 +433,13 @@ export class QuorumClient {
   /**
    * Paginated proposal listing (issue #118).
    *
-   * Fetches only the requested window instead of the whole list, so a list
-   * screen rendering one page costs `1 + min(limit, remaining)` RPC calls
-   * rather than `1 + N`. Defaults to the first `DEFAULT_PAGE_SIZE` proposals.
+   * Fetches only the requested window instead of the whole list. Defaults to
+   * the first `DEFAULT_PAGE_SIZE` proposals.
    *
-   * Once the contract exposes a single-call paginated read
-   * (`get_proposals(start, count)` or equivalent), this is the method that
-   * should switch to it so listing N proposals costs `O(N / page)` calls;
-   * until then it fans out one `getProposal()` per id *within the window*.
+   * Uses the contract's single-call `get_proposals(start, limit)` view (up to
+   * 100 proposals per call), so a page costs `ceil(limit / 100)` simulations.
+   * Only against an older deployment without that view does it fall back to
+   * `getProposalCount()` plus one `getProposal()` per id in the window.
    *
    * @param options.limit max proposals to return (default {@link DEFAULT_PAGE_SIZE}).
    * @param options.offset number of oldest proposals to skip (default 0).
@@ -619,8 +618,13 @@ export class QuorumClient {
   /**
    * Total QUORUM supply as of the end of `ledger`.
    *
-   * Supply history is never pruned, so this answers for closed proposals too.
-   * Returns 0 for a ledger before the token was initialized.
+   * Supply checkpoints are pruned like balance checkpoints: entries older than
+   * the token's retention window (60 days of ledgers) are dropped, keeping the
+   * newest pruned entry, and the history is capped at 50,000 entries. A ledger
+   * older than the oldest kept checkpoint therefore reads that checkpoint's
+   * value, which may not be the supply at that ledger. Read quorum figures for
+   * a proposal while it is recent, or from the proposal's stored
+   * `quorumRequired`. Returns 0 for a ledger before the token was initialized.
    */
   async getPastTotalSupply(ledger: number, options?: ReadOptions): Promise<bigint> {
     return this.cache.read('getPastTotalSupply', [ledger], options, () => this.simulateToken<bigint>(
@@ -727,8 +731,15 @@ export class QuorumClient {
     }
   }
 
-  /** Submit already-signed XDR once, then poll until the network confirms it. */
+  /**
+   * Submit already-signed XDR once, then poll until the network confirms it.
+   *
+   * Pass `options.signal` to stop waiting early (issue #611). An already
+   * aborted signal rejects before anything is sent.
+   */
   async submitAndWait(signedXdr: string, options?: TransactionConfirmationOptions): Promise<rpc.Api.GetSuccessfulTransactionResponse> {
+    const signal = options?.signal;
+    throwIfAborted(signal);
     const transaction = TransactionBuilder.fromXDR(signedXdr, this.config.networkPassphrase);
     const submitted = await this.withTimeout('sendTransaction', this.server.sendTransaction(transaction));
     if (submitted.status === 'ERROR') {
@@ -740,15 +751,47 @@ export class QuorumClient {
     const timeoutMs = options?.timeoutMs ?? this.config.confirmationTimeoutMs ?? DEFAULT_CONFIRMATION_TIMEOUT_MS;
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
+      throwIfAborted(signal);
       const result = await this.read('getTransaction', () => this.server.getTransaction(submitted.hash));
+      throwIfAborted(signal);
       if (result.status === rpc.Api.GetTransactionStatus.SUCCESS) return result;
       if (result.status === rpc.Api.GetTransactionStatus.FAILED) {
         const message = formatTransactionFailure(result);
         throw new TransactionFailedError(result.txHash, message, contractErrorCode(message));
       }
-      await delay(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())));
+      await delay(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())), signal);
     }
     throw new RpcTimeoutError('transaction confirmation', timeoutMs);
+  }
+
+  /**
+   * Submit a signed `create_proposal` (or any `create_*_proposal`) transaction,
+   * wait for confirmation, and return the new proposal's id (issue #612).
+   *
+   * @param signedXdr Signed XDR from {@link buildCreateProposal} (or the
+   * co-sponsored, conviction or signaling builders).
+   * @param options Same as {@link submitAndWait}, including `signal`.
+   * @returns `{ id, txHash }`: the id the contract returned and the hash of
+   * the confirmed transaction.
+   * @throws {TransactionFailedError} the transaction failed on-chain.
+   * @throws {Error} the confirmed transaction returned no `u64` id (the XDR was
+   * not a create-proposal call).
+   * @example
+   * const xdr = await client.buildCreateProposal(me, 'Raise quorum', 'Why…');
+   * const { signedXdr } = await signWithFreighter(xdr, { networkPassphrase });
+   * const { id } = await client.createProposalAndWait(signedXdr);
+   * router.push(`/proposals/${id}`);
+   */
+  async createProposalAndWait(
+    signedXdr: string,
+    options?: TransactionConfirmationOptions,
+  ): Promise<{ id: bigint; txHash: string }> {
+    const response = await this.submitAndWait(signedXdr, options);
+    const id = decodeReturnValue<unknown>(response);
+    if (typeof id !== 'bigint') {
+      throw new Error(`Expected create_proposal to return a u64 proposal id, got ${describeValue(id)}`);
+    }
+    return { id, txHash: response.txHash };
   }
 
   /**
@@ -763,6 +806,8 @@ export class QuorumClient {
    * @param options.pollIntervalMs Delay between polls (default: the client's
    * `pollIntervalMs`, then {@link DEFAULT_POLL_INTERVAL_MS}).
    * @param options.timeoutMs Give up after this long (default {@link DEFAULT_CONFIRMATION_TIMEOUT_MS}).
+   * @param options.signal Stop polling when it aborts (issue #611); rejects
+   * with `signal.reason` and makes no further RPC calls.
    * @returns The proposal as observed when it first had `targetStatus`.
    * @throws {ProposalNotFoundError} the proposal does not exist.
    * @throws {ProposalStatusTimeoutError} the status was not reached in time.
@@ -778,8 +823,11 @@ export class QuorumClient {
     const pollIntervalMs = options?.pollIntervalMs ?? this.config.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
     const timeoutMs = options?.timeoutMs ?? DEFAULT_CONFIRMATION_TIMEOUT_MS;
     const deadline = Date.now() + timeoutMs;
+    const signal = options?.signal;
     for (;;) {
+      throwIfAborted(signal);
       const proposal = await this.getProposal(proposalId, { bypassCache: true });
+      throwIfAborted(signal);
       if (!proposal) throw new ProposalNotFoundError(proposalId);
       if (proposal.status === targetStatus) return proposal;
 
@@ -787,7 +835,7 @@ export class QuorumClient {
       if (remainingMs <= 0) {
         throw new ProposalStatusTimeoutError(proposalId, targetStatus, proposal.status, timeoutMs);
       }
-      await delay(Math.min(pollIntervalMs, remainingMs));
+      await delay(Math.min(pollIntervalMs, remainingMs), signal);
     }
   }
 
@@ -888,13 +936,21 @@ export class QuorumClient {
    * Builds signable XDR for `create_proposal(proposer, title, description, metadata_uri)` (issue #113, #446).
    *
    * Creates a new governance proposal. `proposer` must sign and must hold at
-   * least `proposalThreshold` tokens at the governance contract's snapshot
-   * ledger. `source` pays the fee and defaults to `proposer`.
+   * least `proposalThreshold` tokens in their *live* balance when the
+   * transaction executes (the threshold gates who may open a proposal now;
+   * only voting power is fixed at the snapshot ledger). The proposer's live
+   * balance must also cover `proposalDeposit`. `source` pays the fee and
+   * defaults to `proposer`.
+   *
+   * The new proposal id is the transaction's return value: submit with
+   * {@link createProposalAndWait}, or decode a confirmed response with
+   * {@link decodeReturnValue}.
    *
    * @param metadataUri - Optional URI linking to off-chain proposal metadata.
    *   Defaults to `''`.  Must be passed to satisfy the contract's four-argument
    *   signature — omitting it caused simulation failures (#446).
-   * @throws {Error} proposal threshold or other contract errors.
+   * @throws {Error} simulation fails, e.g. `BelowProposalThreshold` (#9) or
+   * `InsufficientDeposit` (#30).
    */
   async buildCreateProposal(proposer: string, title: string, description: string, metadataUri: string = '', source?: string): Promise<string> {
     return this.buildGovernanceTransaction(
@@ -1201,7 +1257,11 @@ export class QuorumClient {
 
   /**
    * Release a fully-expired stake back to the holder's spendable balance.
-   * Panics with `LockNotExpired` if the lock period has not passed.
+   *
+   * If the lock period has not passed, the contract returns the
+   * `LockNotExpired` error (token error #13) rather than panicking, so
+   * simulation fails here and a submitted transaction surfaces it as a
+   * `TransactionFailedError` with that code.
    */
   async buildUnstake(staker: string, source?: string): Promise<string> {
     return this.buildTokenTransaction(
@@ -1289,7 +1349,13 @@ export class QuorumClient {
     return Number(raw);
   }
 
-  /** Whether the current for-votes satisfy the quorum requirement. */
+  /**
+   * Whether the votes cast so far satisfy the quorum requirement.
+   *
+   * Quorum counts participation, not support: For + Against + Abstain are
+   * summed and compared with the proposal's `quorumRequired`, exactly as
+   * `finalize()` does. A proposal can reach quorum and still fail on the vote.
+   */
   async hasReachedQuorum(proposalId: bigint, options?: ReadOptions): Promise<boolean> {
     const raw = await this.simulate<boolean>('has_reached_quorum', nativeToScVal(proposalId, { type: 'u64' }));
     return raw === true;
@@ -1314,8 +1380,57 @@ export class QuorumClient {
   }
 }
 
-function delay(milliseconds: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, milliseconds));
+/**
+ * Decode the contract return value of a confirmed transaction (issue #612).
+ *
+ * Works on the response of {@link QuorumClient.submitAndWait} (or the RPC's
+ * own `getTransaction` once it reports `SUCCESS`). Soroban types map as
+ * `scValToNative` maps them: `u64`/`i128` become `bigint`, structs become
+ * plain objects with the contract's snake_case field names.
+ *
+ * @throws {Error} the response carries no return value (not a successful
+ * Soroban invocation).
+ * @example
+ * const response = await client.submitAndWait(signedXdr);
+ * const id = decodeReturnValue<bigint>(response);
+ */
+export function decodeReturnValue<T>(response: { returnValue?: xdr.ScVal }): T {
+  if (!response?.returnValue) {
+    throw new Error('Transaction response has no return value; was it a successful contract call?');
+  }
+  return scValToNative(response.returnValue) as T;
+}
+
+function describeValue(value: unknown): string {
+  return typeof value === 'bigint' ? `${value}n` : `${typeof value} ${JSON.stringify(value) ?? String(value)}`;
+}
+
+/** Reject with the signal's reason if it has aborted (issue #611). */
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortReason(signal);
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException('This operation was aborted', 'AbortError');
+}
+
+function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) return new Promise(resolve => setTimeout(resolve, milliseconds));
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortReason(signal));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, milliseconds);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 function isTransientRpcError(error: unknown): boolean {

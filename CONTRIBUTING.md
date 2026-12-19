@@ -45,7 +45,7 @@ quorum/
 
 | Tool | Version | Purpose |
 |---|---|---|
-| Node.js | ≥ 18 | Frontend and SDK development |
+| Node.js | ≥ 20 (matches CI; see `.nvmrc`) | Frontend and SDK development |
 | Rust | stable | Smart contract compilation |
 | wasm32-unknown-unknown | via rustup | WASM target for Soroban |
 | Stellar CLI | latest | Contract deployment and invocation |
@@ -56,7 +56,7 @@ quorum/
 ```bash
 # Node.js (via nvm recommended)
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.0/install.sh | bash
-nvm install 20 && nvm use 20
+nvm install && nvm use   # reads .nvmrc (Node 20)
 
 # Rust
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -326,7 +326,7 @@ To run all test suites locally, ensure you have the following toolchains install
 | **cargo-audit** | latest | `cargo install cargo-audit` | Security vulnerability auditing |
 | **cargo-geiger** | latest | `cargo install cargo-geiger --locked` | Unsafe-code baseline for `contracts/` |
 | **Semgrep** | latest | `pipx install semgrep` | Security scanning of `frontend/` and `sdk/` |
-| **Node.js** | ≥ 18 (CI uses 20) | `nvm install 20 && nvm use 20` | Frontend, SDK tests |
+| **Node.js** | ≥ 20 (same as CI) | `nvm install && nvm use` (reads `.nvmrc`) | Frontend, SDK tests |
 | **npm** | ≥ 9 | Bundled with Node.js | Package management |
 | **Stellar CLI** | latest | `cargo install stellar-cli --features opt` | Contract CLI invocations |
 

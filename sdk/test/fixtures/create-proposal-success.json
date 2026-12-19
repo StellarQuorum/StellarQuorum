@@ -1,0 +1,7 @@
+{
+  "_comment": "Trimmed getTransaction SUCCESS response for a create_proposal call (issue #612). returnValueXdr is the base64 ScVal the contract returned: u64 42.",
+  "status": "SUCCESS",
+  "txHash": "7c1fa0d3e8b54a7f9e2b6c4d1a0f3e5b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f",
+  "ledger": 1234567,
+  "returnValueXdr": "AAAABQAAAAAAAAAq"
+}

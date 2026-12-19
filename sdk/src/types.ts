@@ -129,12 +129,26 @@ export interface ReadOptions {
 export interface TransactionConfirmationOptions {
   pollIntervalMs?: number;
   timeoutMs?: number;
+  /**
+   * Stop waiting when this signal aborts (issue #611). Checked before every
+   * poll and during the delay between polls; the wait rejects with
+   * `signal.reason` (an `AbortError` `DOMException` unless the caller passed
+   * its own reason) and makes no further RPC calls. Aborting stops the *wait*
+   * only: a transaction already sent may still be confirmed by the network.
+   */
+  signal?: AbortSignal;
 }
 
 /** Polling options for `waitForProposalStatus` (issue #274). */
 export interface WaitForStatusOptions {
   pollIntervalMs?: number;
   timeoutMs?: number;
+  /**
+   * Stop polling when this signal aborts (issue #611), e.g. when the page or
+   * component that started the wait goes away. Rejects with `signal.reason`
+   * and makes no further RPC calls.
+   */
+  signal?: AbortSignal;
 }
 
 /**

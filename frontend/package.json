@@ -12,6 +12,9 @@
     "test:e2e": "playwright test",
     "test:e2e:install": "playwright install --with-deps chromium firefox webkit"
   },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "@quorum/sdk": "file:../sdk",
     "lucide-react": "^1.16.0",

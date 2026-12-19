@@ -5,7 +5,7 @@ proposals and config through `QuorumClient`, build transactions, sign them
 with Freighter, and decode the events both contracts emit.
 
 ```bash
-npm install @quorum/sdk
+npm install @quorum/sdk   # Node.js 20 or newer
 ```
 
 ## Configure and make your first call
@@ -86,6 +86,17 @@ try {
 }
 ```
 
+Both waits accept `signal` to stop early, e.g. when the component that
+started them unmounts. They reject with the signal's reason (an `AbortError`)
+and make no further RPC calls:
+
+```typescript
+const controller = new AbortController();
+const wait = client.waitForProposalStatus(proposalId, 'Queued', { signal: controller.signal });
+// later, on unmount:
+controller.abort();
+```
+
 ### Events
 
 ```typescript
@@ -120,6 +131,15 @@ const convictionXdr = await client.buildCreateConvictionProposal(
   'Conviction-weighted proposal',
 );
 
+// After signing, submit and get the new proposal id back in one step:
+const { signedXdr } = await signWithFreighter(standardXdr, { networkPassphrase });
+const { id, txHash } = await client.createProposalAndWait(signedXdr);
+
+// Or decode the return value of any confirmed transaction yourself:
+import { decodeReturnValue } from '@quorum/sdk';
+const response = await client.submitAndWait(signedXdr);
+const proposalId = decodeReturnValue<bigint>(response);
+
 const active = await client.getProposalsByStatus('Active', { limit: 10 });
 const cosponsors = await client.getCosponsors(7n);
 const conviction = await client.getConviction(7n);
@@ -144,7 +164,7 @@ The following `QuorumClient` methods are implemented:
 - Transaction flow: `buildCreateProposal`, `buildVote`, `buildFinalize`, 
   `buildExecute`, `buildCancel`, `buildDelegate`, `buildUndelegate`,
   `buildTransfer`, `buildApprove`, `buildTransferFrom`, `submitAndWait`,
-  `waitForProposalStatus` and `estimateFees`
+  `createProposalAndWait`, `waitForProposalStatus` and `estimateFees`
 - Admin transaction builders: `buildPause`, `buildUnpause`, `buildSetGuardian`,
   `buildSetProposalDeposit`, `buildSetProposerCooldown`, `buildAllowTarget`,
   `buildDisallowTarget`, `buildTransferAdmin`, `buildAcceptAdmin`,
