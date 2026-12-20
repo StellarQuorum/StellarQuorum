@@ -13,6 +13,10 @@ are marked **BREAKING** below.
 
 ## [Unreleased]
 
+### Fixed
+
+- Hide voting controls outside the active voting window, batch proposal reads in the Python SDK, map governance counters from the contract's stats fields, and add Python builders for cancellation, delegation, undelegation, and expiry (#626, #616, #615, #617).
+
 ### Breaking changes
 
 - **BREAKING (sdk):** `MAINNET` no longer includes an `rpcUrl`; the old host

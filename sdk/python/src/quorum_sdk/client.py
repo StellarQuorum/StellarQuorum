@@ -166,7 +166,11 @@ class QuorumClient:
         raw.setdefault("execution_grace_period", 0)
         raw.setdefault("metadata_uri", "")
         raw.setdefault("kind", ["Executable"])
-        status = raw["status"]
+        return self._proposal_from_raw(raw)
+
+    @staticmethod
+    def _proposal_from_raw(raw: dict[str, Any]) -> Proposal:
+        raw = dict(raw)
         if not isinstance(status, list) or len(status) != 1 or status[0] not in STATUSES:
             raise ValueError(f"Unknown ProposalStatus variant: {status!r}")
         kind = raw["kind"]
@@ -187,8 +191,10 @@ class QuorumClient:
             return []
         count = self.get_proposal_count()
         end = count if limit is None else min(count, offset + limit)
-        proposals = (self.get_proposal(proposal_id) for proposal_id in range(offset + 1, end + 1))
-        return [proposal for proposal in proposals if proposal is not None]
+        if offset >= end:
+            return []
+        raw = self._simulate("get_proposals", scval.to_uint64(offset + 1), scval.to_uint32(end - offset))
+        return [self._proposal_from_raw(item) for item in raw]
 
     def get_config(self) -> GovernanceConfig:
         raw = self._simulate("get_config")
@@ -226,7 +232,7 @@ class QuorumClient:
         """Return typed governance-wide proposal and vote counters."""
         raw = self._simulate("get_governance_stats")
         values = {
-            field: int(raw.get(field, 0))
+            field: int(raw.get(field.removesuffix("_proposals"), raw.get(field, 0)))
             for field in GovernanceStats.__dataclass_fields__
         }
         return GovernanceStats(**values)
@@ -333,3 +339,19 @@ class QuorumClient:
         return self._build_transaction(
             source, "execute", scval.to_address(source), scval.to_uint64(proposal_id)
         )
+
+    def build_cancel(self, proposer: str, proposal_id: int, *, source: str | None = None) -> str:
+        """Build unsigned XDR for a proposer cancelling an active proposal."""
+        return self._build_transaction(source or proposer, "cancel", scval.to_address(proposer), scval.to_uint64(proposal_id))
+
+    def build_delegate(self, delegator: str, delegatee: str, *, source: str | None = None) -> str:
+        """Build unsigned XDR for delegating voting power."""
+        return self._build_transaction(source or delegator, "delegate", scval.to_address(delegator), scval.to_address(delegatee))
+
+    def build_undelegate(self, delegator: str, *, source: str | None = None) -> str:
+        """Build unsigned XDR for returning delegated voting power to the delegator."""
+        return self._build_transaction(source or delegator, "undelegate", scval.to_address(delegator))
+
+    def build_mark_expired(self, source: str, proposal_id: int) -> str:
+        """Build unsigned XDR for permissionlessly marking a proposal expired."""
+        return self._build_transaction(source, "mark_expired", scval.to_uint64(proposal_id))

@@ -319,7 +319,13 @@ export function toUiProposal(p: ChainProposal, latestLedger: number, now = Date.
     description: p.description,
     proposer: p.proposer,
     // Keep contract lifecycle states distinct so filters and badges reflect the chain.
-    status: p.status.toLowerCase() as ProposalStatus,
+    status: p.status === "Active"
+      ? latestLedger < p.startLedger
+        ? "pending"
+        : latestLedger > p.endLedger
+          ? "ended"
+          : "active"
+      : p.status.toLowerCase() as ProposalStatus,
     startTime: ledgerTime(p.startLedger),
     endTime: ledgerTime(p.endLedger),
     // The ledger a vote on this proposal is weighted by, not by the voter's
