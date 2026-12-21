@@ -13,7 +13,7 @@ jest.mock('@/components/WalletProvider', () => ({ useWallet: () => useWallet() }
 
 beforeEach(() => {
   getConfig.mockResolvedValue({ admin: 'GADMIN', guardian: 'GGUARDIAN', paused: false });
-  getAllProposals.mockResolvedValue([{ id: 1n, title: 'Queued', status: 'Queued', queueLedger: 100 }]);
+  getAllProposals.mockResolvedValue([{ id: BigInt(1), title: 'Queued', status: 'Queued', queueLedger: 100 }]);
   getTargetAllowlistEvents.mockResolvedValue([]);
   getLatestLedger.mockResolvedValue(50);
   useWallet.mockReturnValue({ address, activeWalletId: 'freighter', connect: jest.fn() });

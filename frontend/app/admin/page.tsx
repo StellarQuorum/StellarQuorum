@@ -33,7 +33,7 @@ export default function AdminPage() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { void Promise.resolve().then(refresh); }, [refresh]);
   const admin = Boolean(address && config && address === config.admin);
   const guardian = Boolean(address && config && address === config.guardian);
   const bytes = (value: string) => new TextEncoder().encode(value).length;
