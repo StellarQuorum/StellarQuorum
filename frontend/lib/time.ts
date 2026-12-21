@@ -65,3 +65,11 @@ export function describeDeadline(
   const verb = ended ? "Ended" : "Ends";
   return { label: `${verb} ${formatRelative(proposal.endTime, now)}`, iso: proposal.endTime };
 }
+
+/** Approximate duration for a governance period expressed in Stellar ledgers. */
+export function formatLedgerDuration(ledgers: number): string {
+  const seconds = ledgers * 5;
+  if (seconds >= 86400) return `${Number((seconds / 86400).toFixed(1))} ${seconds === 86400 ? "day" : "days"}`;
+  if (seconds >= 3600) return `${Number((seconds / 3600).toFixed(1))} ${seconds === 3600 ? "hour" : "hours"}`;
+  return `${Math.round(seconds / 60)} minutes`;
+}

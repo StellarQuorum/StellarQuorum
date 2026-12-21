@@ -4,7 +4,7 @@ import { ReadCache } from './cache.js';
 import { SimulationBatcher, postSimulationBatch } from './batch.js';
 import { GovernanceContractError, GOVERNANCE_ERROR_MESSAGES, GovernanceError, governanceErrorFromCode, parseGovernanceError, RpcTimeoutError, TokenContractError, TOKEN_ERROR_MESSAGES, TokenError, TransactionFailedError, contractErrorCode, tokenErrorFromCode } from './errors.js';
 import { decodeEvent } from './events.js';
-import type { DelegatedEvent, ProposalVetoedEvent } from './events.js';
+import type { DelegatedEvent, ProposalVetoedEvent, TargetAllowlistUpdatedEvent } from './events.js';
 import { getMethodsToInvalidate } from './cache-invalidation.js';
 
 import { Injectable, Logger } from '@nestjs/common';
@@ -451,6 +451,17 @@ export class QuorumClient {
       cursor = response.cursor;
     }
     return { events: events.sort((a, b) => b.ledger - a.ledger), startLedger, endLedger: latestLedger };
+  }
+
+  /** Recent target allowlist updates retained by RPC. */
+  async getTargetAllowlistEvents(): Promise<TargetAllowlistUpdatedEvent[]> {
+    const latest = await this.getLatestLedger();
+    const topic = nativeToScVal('target_allowlist_updated', { type: 'symbol' }).toXDR('base64');
+    const response = await this.read('getTargetAllowlistEvents', () => this.server.getEvents({
+      startLedger: Math.max(1, latest - 120_960), endLedger: latest, limit: 1000,
+      filters: [{ type: 'contract', contractIds: [this.config.governanceContractId], topics: [[topic]] }],
+    }));
+    return response.events.map(decodeEvent).filter((event): event is TargetAllowlistUpdatedEvent => event?.type === 'target_allowlist_updated');
   }
 
   async getProposalCount(options?: ReadOptions): Promise<bigint> {

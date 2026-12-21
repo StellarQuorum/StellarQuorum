@@ -45,7 +45,7 @@ describe("CreatePage review step", () => {
     fireEvent.change(screen.getByLabelText("Description *"), { target: { value: "Ship a documented SDK." } });
     fireEvent.click(screen.getByRole("button", { name: "Review proposal" }));
     expect(screen.getByRole("heading", { name: "Fund the SDK", level: 1 })).toBeInTheDocument();
-    expect(screen.getByText("7 days")).toBeInTheDocument();
+    expect(screen.getAllByText("Unavailable in fixture mode").length).toBeGreaterThan(0);
     expect(screen.getByText("5% of circulating QUORUM supply")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign and submit" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit proposal" }));
