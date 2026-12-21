@@ -12,17 +12,18 @@ import { useWallet } from "@/components/WalletProvider";
 import { getWalletAdapter } from "@/lib/wallets";
 import { createQuorumClient, USE_FIXTURE } from "@/lib/config";
 import { formatLedgerDuration } from "@/lib/time";
-import { formatProposalSubmissionError, submitProposal } from "@/lib/createProposal";
+import { formatProposalSubmissionError, submitProposal, submitSignedProposal, type ProposalType } from "@/lib/createProposal";
 import { PROPOSAL_LIMITS, utf8ByteLength, validateProposalText } from "@/lib/proposal-limits";
 
 const TEMPLATES = getProposalTemplates();
 const CATEGORIES = ["financial", "technical", "treasury", "governance", "security", "community", "protocol"].map(key => t("create.categories." + key));
 const QUORUM = t("create.quorumValue");
 type Step = "edit" | "review" | "submitted";
-interface FormState { title: string; category: string; description: string; metadataUri: string; contractAddress: string; functionName: string; actionDescription: string }
+interface FormState { title: string; category: string; description: string; proposalType: ProposalType; cosponsors: string; metadataUri: string; contractAddress: string; functionName: string; actionDescription: string }
 
-const EMPTY_FORM: FormState = { title: "", category: t("create.categories.governance"), description: "", metadataUri: "", contractAddress: "", functionName: "", actionDescription: "" };
+const EMPTY_FORM: FormState = { title: "", category: t("create.categories.governance"), description: "", proposalType: "standard", cosponsors: "", metadataUri: "", contractAddress: "", functionName: "", actionDescription: "" };
 const DRAFT_KEY = "proposal-draft";
+const parseCosponsors = (value: string): string[] => value.split(/[\s,]+/).map(item => item.trim()).filter(Boolean);
 
 export default function CreatePage() {
   const { address, activeWalletId } = useWallet();
@@ -39,6 +40,7 @@ export default function CreatePage() {
   const [showDraftRestore, setShowDraftRestore] = useState(false);
   const [previewTab, setPreviewTab] = useState<"edit" | "preview">("edit");
   const [cosponsorsError, setCosponsorsError] = useState<string | null>(null);
+  const [contractAddressError, setContractAddressError] = useState<string | null>(null);
   const [cosignXdr, setCosignXdr] = useState<string | null>(null);
   const [cosignBaseCount, setCosignBaseCount] = useState<bigint | null>(null);
   const [cosignedXdr, setCosignedXdr] = useState("");
@@ -82,7 +84,15 @@ export default function CreatePage() {
     setShowDraftRestore(false);
   };
 
+  const validateContractAddress = () => {
+    const value = form.contractAddress.trim();
+    const valid = !value || isValidStellarAddress(value);
+    setContractAddressError(valid ? null : "Invalid Stellar contract address");
+    return valid;
+  };
+
   const cosponsorList = parseCosponsors(form.cosponsors);
+  const isCosponsored = form.proposalType === "cosponsored";
 
   const validateCosponsors = () => {
     if (form.proposalType !== "cosponsored") return true;
