@@ -220,7 +220,9 @@ export function calculateAnalytics(
       .map(([address, voter]) => ({ address, ...voter }))
       .sort((a, b) => b.participationCount - a.participationCount || b.votingPower - a.votingPower)
       .slice(0, 5),
-    voterCount: voterTotals.size,
+    voterCount: voterTotals.size > 0
+      ? voterTotals.size
+      : totals.reduce((sum, { proposal }) => sum + (proposal.voters ?? 0), 0),
     giniCoefficient,
   };
 }

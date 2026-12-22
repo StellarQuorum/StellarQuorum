@@ -295,7 +295,7 @@ export async function getProposalById(id: string): Promise<Proposal | undefined>
     votes,
   };
   if (proposal.status !== "Vetoed") return uiProposal;
-  const veto = await client.getProposalVetoEvent(proposal.id);
+  const veto = await client.getProposalVeto(proposal.id);
   return veto ? { ...uiProposal, veto: { guardian: veto.guardian, reason: veto.reason } } : uiProposal;
 }
 
@@ -335,6 +335,7 @@ export function toUiProposal(p: ChainProposal, latestLedger: number, now = Date.
     forVotes: Number(p.forVotes),
     againstVotes: Number(p.againstVotes),
     abstainVotes: Number(p.abstainVotes),
+    voters: p.voters,
     quorumRequired: Number(p.quorumRequired),
     category: "General",
     kind: p.kind,

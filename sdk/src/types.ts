@@ -36,6 +36,7 @@ export interface Proposal {
   forVotes: bigint;
   againstVotes: bigint;
   abstainVotes: bigint;
+  voters: number;
   snapshotLedger: number;
   startLedger: number;
   endLedger: number;
@@ -60,6 +61,7 @@ export interface ProposalSummary {
   forVotes: bigint;
   againstVotes: bigint;
   abstainVotes: bigint;
+  voters: number;
   snapshotLedger: number;
   startLedger: number;
   endLedger: number;
