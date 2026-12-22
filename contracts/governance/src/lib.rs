@@ -14,6 +14,7 @@ use soroban_sdk::{contract, contractclient, contractimpl, contracttype, contract
 pub trait TokenInterface {
     fn total_supply(env: Env) -> i128;
     fn balance(env: Env, owner: Address) -> i128;
+    fn spendable_balance(env: Env, owner: Address) -> i128;
     fn get_past_balance(env: Env, owner: Address, ledger: u32) -> i128;
     fn get_past_votes(env: Env, owner: Address, ledger: u32) -> i128;
     fn get_delegates(env: Env, account: Address) -> Address;
@@ -919,6 +920,28 @@ impl GovernanceContract {
         Ok(proposal)
     }
 
+    pub fn get_deposit(env: Env, proposal_id: u64) -> Option<i128> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::Deposit(proposal_id))
+    }
+
+    pub fn get_proposer_cooldown_end(env: Env, proposer: Address) -> u32 {
+        let config: Config = match env.storage().instance().get(&DataKey::Config) {
+            Some(config) => config,
+            None => return 0,
+        };
+        let Some(last) = env.storage().persistent().get::<DataKey, u32>(&DataKey::LastProposal(proposer)) else {
+            return 0;
+        };
+        let end = last.saturating_add(config.proposer_cooldown);
+        if env.ledger().sequence() >= end {
+            0
+        } else {
+            end
+        }
+    }
+
     pub fn get_proposal_count(env: Env) -> u64 {
         env.storage().instance().get(&DataKey::ProposalCount).unwrap_or(0)
     }
@@ -1633,7 +1656,7 @@ impl GovernanceContract {
         }
         // The deposit is separate from the threshold: it is paid out of the
         // proposer's balance and is not part of the combined stake above.
-        if proposer_balance < config.proposal_deposit {
+        if token.spendable_balance(&proposer) < config.proposal_deposit {
             return Err(GovernanceError::InsufficientDeposit);
         }
 

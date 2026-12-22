@@ -26,10 +26,12 @@ pub enum TokenError {
     NameTooLong           = 16,
     EmptySymbol           = 17,
     SymbolTooLong         = 18,
+    SupplyCapExceeded     = 19,
 }
 
 const MAX_NAME_BYTES: u32 = 64;
 const MAX_SYMBOL_BYTES: u32 = 12;
+const MAX_SUPPLY: i128 = 1_000_000_000;
 
 /// A balance recorded at the ledger on which it changed.
 ///
@@ -234,6 +236,7 @@ impl QuorumToken {
     pub fn initialize(env: Env, admin: Address, name: String, symbol: String, decimals: u32, initial_supply: i128) -> Result<(), TokenError> {
         if env.storage().instance().has(&DataKey::Admin) { return Err(TokenError::AlreadyInitialized); }
         if initial_supply < 0 { return Err(TokenError::InvalidSupply); }
+        if initial_supply > MAX_SUPPLY { return Err(TokenError::SupplyCapExceeded); }
         if decimals > MAX_DECIMALS { return Err(TokenError::InvalidDecimals); }
         if name.len() == 0 { return Err(TokenError::EmptyName); }
         if name.len() > MAX_NAME_BYTES { return Err(TokenError::NameTooLong); }
@@ -442,6 +445,7 @@ impl QuorumToken {
         // trapping. Both sums are computed before anything is written.
         let supply: i128 = Self::total_supply(env.clone());
         let total_supply = supply.checked_add(amount).ok_or(TokenError::Overflow)?;
+        if total_supply > MAX_SUPPLY { return Err(TokenError::SupplyCapExceeded); }
         let bal = Self::balance(env.clone(), to.clone());
         let new_balance = bal.checked_add(amount).ok_or(TokenError::Overflow)?;
         Self::set_total_supply(&env, total_supply);
@@ -452,6 +456,10 @@ impl QuorumToken {
             amount,
         );
         Ok(())
+    }
+
+    pub fn max_supply(_env: Env) -> i128 {
+        MAX_SUPPLY
     }
 
     pub fn burn(env: Env, from: Address, amount: i128) -> Result<(), TokenError> {

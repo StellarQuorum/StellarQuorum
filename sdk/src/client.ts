@@ -458,6 +458,20 @@ export class QuorumClient {
       BigInt(await this.simulate<bigint | number>('get_proposal_count')));
   }
 
+  async getDeposit(proposalId: bigint, options?: ReadOptions): Promise<bigint | null> {
+    return this.cache.read('getDeposit', [proposalId], options, async () => {
+      const raw = await this.simulate<bigint | number | null>('get_deposit',
+        nativeToScVal(proposalId, { type: 'u64' }));
+      return raw == null ? null : BigInt(raw);
+    });
+  }
+
+  async getProposerCooldownEnd(proposer: string, options?: ReadOptions): Promise<number> {
+    return this.cache.read('getProposerCooldownEnd', [proposer], options, async () =>
+      Number(await this.simulate<number | bigint>('get_proposer_cooldown_end',
+        new Address(proposer).toScVal())));
+  }
+
   /** Actions executed by a proposal, in on-chain order. */
   async getProposalActions(id: bigint, options?: ReadOptions): Promise<ProposalAction[]> {
     return this.cache.read('getProposalActions', [id], options, async () => {
@@ -865,6 +879,10 @@ export class QuorumClient {
    */
   async totalSupply(options?: ReadOptions): Promise<bigint> {
     return this.cache.read('totalSupply', [], options, () => this.simulateToken<bigint>('total_supply'));
+  }
+
+  async maxSupply(options?: ReadOptions): Promise<bigint> {
+    return this.cache.read('maxSupply', [], options, () => this.simulateToken<bigint>('max_supply'));
   }
 
   /**

@@ -212,9 +212,10 @@ The following `QuorumClient` methods are implemented:
 
 - Governance reads: `getProposal`, `getProposalCount`, `getProposals`,
   `getAllProposals`, `getProposalsByStatus`, `getConfig`, `hasVoted`,
-  `getVote`, `getLatestLedger`, `getVotingPower` and `getDelegate`
+  `getVote`, `getLatestLedger`, `getVotingPower`, `getDelegate`, `getDeposit`
+  and `getProposerCooldownEnd`
 - Token reads: `getBalance`, `getTokenDecimals`, `balance`, `getPastBalance`,
-  `allowance` and `totalSupply`
+  `allowance`, `totalSupply` and `maxSupply`
 - Transaction flow: `buildCreateProposal`, `buildVote`, `buildFinalize`, 
   `buildExecute`, `buildCancel`, `buildDelegate`, `buildUndelegate`,
   `buildTransfer`, `buildApprove`, `buildTransferFrom`, `submitAndWait`,

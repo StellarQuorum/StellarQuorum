@@ -181,6 +181,13 @@ class QuorumClient:
     def get_proposal_count(self) -> int:
         return int(self._simulate("get_proposal_count"))
 
+    def get_deposit(self, proposal_id: int) -> int | None:
+        raw = self._simulate("get_deposit", scval.to_uint64(proposal_id))
+        return None if raw is None else int(raw)
+
+    def get_proposer_cooldown_end(self, proposer: str) -> int:
+        return int(self._simulate("get_proposer_cooldown_end", scval.to_address(proposer)))
+
     def get_all_proposals(self, *, limit: int | None = None, offset: int = 0) -> list[Proposal]:
         """Read all proposals, or the requested window; ids start at one."""
         for name, value in (("offset", offset), ("limit", limit)):
@@ -267,6 +274,10 @@ class QuorumClient:
     def total_supply(self) -> int:
         """Return the current total token supply (i128, in stroops)."""
         return int(self._simulate_token("total_supply"))
+
+    def max_supply(self) -> int:
+        """Return the maximum total token supply (i128, in stroops)."""
+        return int(self._simulate_token("max_supply"))
 
     def get_past_total_supply(self, ledger: int) -> int:
         """Return the total token supply at the end of *ledger* (i128)."""
