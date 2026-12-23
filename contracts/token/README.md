@@ -11,7 +11,8 @@ SEP-41 compatible governance token for the Quorum protocol.
 ## Functions
 - `initialize` — set name, symbol, decimals, initial supply
 - `transfer` — transfer tokens between accounts
-- `mint` — admin-only token minting
+- `mint` — admin-only token minting, capped at the 1,000,000,000 QUORUM maximum supply
+- `max_supply` — maximum total supply (1,000,000,000 QUORUM)
 - `burn` — holder-authorized token burning
 - `approve` — set an allowance for a spender, valid until `expiration_ledger`
 - `transfer_from` — spender moves tokens on behalf of an owner, against an allowance
@@ -22,9 +23,11 @@ SEP-41 compatible governance token for the Quorum protocol.
 - `get_past_votes(account, ledger)` — historical effective voting power including delegation
 - `get_past_total_supply` — total supply as of a past ledger, for auditing a
   proposal's `quorum_required`
-- `mint` returns `Overflow` if the new total supply or balance would exceed
-  `i128::MAX`, and `burn` returns `Overflow` rather than take total supply below
-  zero. Neither traps, and a refused call changes nothing.
+- `mint` returns `SupplyCapExceeded` if the new total supply would exceed the
+  1,000,000,000 QUORUM maximum. It returns `Overflow` if the new total supply
+  or balance would exceed `i128::MAX`, and `burn` returns `Overflow` rather
+  than take total supply below zero. Neither traps, and a refused call changes
+  nothing.
 
 `burn_from` lets an approved spender burn against the owner's allowance and
 emits a burn event naming that owner. `spendable_balance` is `balance` less any

@@ -128,12 +128,13 @@ export type ReadMethod =
   | 'getProposal' | 'getProposalCount' | 'getConfig' | 'getVote'
   | 'getLatestLedger' | 'getVotingPower' | 'getBalance' | 'getTokenDecimals'
   | 'getCheckpointRetention'
-  | 'balance' | 'getPastBalance' | 'allowance' | 'totalSupply'
+  | 'balance' | 'getPastBalance' | 'allowance' | 'totalSupply' | 'maxSupply'
   | 'getProposalsByProposer' | 'getPastTotalSupply'
   | 'lockedBalance' | 'spendableBalance' | 'getProposalActions' | 'getCosponsors'
   | 'isTargetAllowed' | 'stakeInfo' | 'getConviction' | 'getGovernanceStats'
   | 'getDelegate' | 'getPastVotes' | 'previewStakeBoost'
-  | 'getProposalPhase' | 'getQuorumProgress' | 'hasReachedQuorum';
+  | 'getProposalPhase' | 'getQuorumProgress' | 'hasReachedQuorum'
+  | 'getDeposit' | 'getProposerCooldownEnd';
 
 export interface ReadCacheConfig {
   enabled: boolean;

@@ -70,6 +70,7 @@ export enum TokenError {
   NameTooLong = 16,
   EmptySymbol = 17,
   SymbolTooLong = 18,
+  SupplyCapExceeded = 19,
 }
 
 /** Human-readable descriptions for every on-chain governance error code. */

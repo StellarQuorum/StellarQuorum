@@ -396,6 +396,21 @@ fn mint_raises_the_recipient_balance_and_total_supply() {
 }
 
 #[test]
+fn mint_enforces_the_maximum_supply() {
+    let env = Env::default();
+    let (admin, token) = deploy(&env);
+    let recipient = Address::generate(&env);
+
+    assert_eq!(token.max_supply(), 1_000_000_000);
+    token.mint(&recipient, &(1_000_000_000 - INITIAL_SUPPLY));
+    assert_eq!(token.total_supply(), 1_000_000_000);
+    assert_eq!(
+        token.try_mint(&admin, &1),
+        Err(Ok(TokenError::SupplyCapExceeded))
+    );
+}
+
+#[test]
 fn mint_of_a_non_positive_amount_is_rejected() {
     let env = Env::default();
     let (admin, token) = deploy(&env);
