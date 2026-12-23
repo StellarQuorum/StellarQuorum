@@ -13,6 +13,17 @@ are marked **BREAKING** below.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **BREAKING (token, governance):** `initialize()` has been replaced by
+  `__constructor` in both contracts (soroban-sdk 22). Deployment and
+  initialization now happen atomically in a single transaction, closing the
+  front-running window where an observer could call `initialize()` between
+  deploy and init and seize the admin role. There is no longer a public
+  `initialize` entry point. `scripts/deploy.sh` passes constructor arguments
+  directly to `stellar contract deploy` using the `-- <args>` form.
+  Contract versions bumped to `0.2.0`. (#constructor-atomicity)
+
 ### Fixed
 
 - Hide voting controls outside the active voting window, batch proposal reads in the Python SDK, map governance counters from the contract's stats fields, and add Python builders for cancellation, delegation, undelegation, and expiry (#626, #616, #615, #617).

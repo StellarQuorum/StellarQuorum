@@ -475,10 +475,7 @@ pub struct GovernanceContract;
 
 #[contractimpl]
 impl GovernanceContract {
-    pub fn initialize(env: Env, admin: Address, guardian: Address, token: Address, quorum_bps: u32, voting_period: u32, timelock_period: u32, execution_grace_period: u32, proposal_threshold: i128) -> Result<(), GovernanceError> {
-        if env.storage().instance().has(&DataKey::Config) {
-            return Err(GovernanceError::AlreadyInitialized);
-        }
+    pub fn __constructor(env: Env, admin: Address, guardian: Address, token: Address, quorum_bps: u32, voting_period: u32, timelock_period: u32, execution_grace_period: u32, proposal_threshold: i128) -> Result<(), GovernanceError> {
         // Reject an unreachable quorum before any state is written. Above
         // MAX_QUORUM_BPS the required votes exceed the total supply, so every
         // proposal would fail forever and the parameter could never be fixed.
