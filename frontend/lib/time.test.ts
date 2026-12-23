@@ -1,4 +1,4 @@
-import { describeDeadline, formatAbsolute, formatRelative } from "./time";
+import { formatLedgerDuration, describeDeadline, formatAbsolute, formatRelative } from "./time";
 
 const NOW = Date.parse("2026-06-01T00:00:00.000Z");
 const MINUTE = 60_000;
@@ -69,5 +69,13 @@ describe("describeDeadline", () => {
     expect(describeDeadline({ ...window, status: "active", endTime: at(-HOUR) }, NOW).label).toBe(
       "Ended 1 hour ago",
     );
+  });
+});
+
+
+describe("formatLedgerDuration", () => {
+  it("converts a configured ledger period to approximate time", () => {
+    expect(formatLedgerDuration(17_280)).toBe("1 day");
+    expect(formatLedgerDuration(1_440)).toBe("2 hours");
   });
 });

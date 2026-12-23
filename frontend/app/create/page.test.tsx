@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import CreatePage from "./page";
+
+jest.mock("@/components/WalletProvider", () => ({ useWallet: () => ({ address: null, activeWalletId: null }) }));
 
 // The draft is kept in localStorage, so one test's draft would otherwise be
 // restored into the next test's form.
@@ -39,13 +41,13 @@ describe("CreatePage templates", () => {
 });
 
 describe("CreatePage review step", () => {
-  it("reviews details and returns to editing without losing values", () => {
+  it("reviews details and returns to editing without losing values", async () => {
     render(<CreatePage />);
     fireEvent.change(screen.getByLabelText("Title *"), { target: { value: "Fund the SDK" } });
     fireEvent.change(screen.getByLabelText("Description *"), { target: { value: "Ship a documented SDK." } });
     fireEvent.click(screen.getByRole("button", { name: "Review proposal" }));
     expect(screen.getByRole("heading", { name: "Fund the SDK", level: 1 })).toBeInTheDocument();
-    expect(screen.getByText("7 days")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText("Unavailable in fixture mode").length).toBeGreaterThan(0));
     expect(screen.getByText("5% of circulating QUORUM supply")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign and submit" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit proposal" }));
