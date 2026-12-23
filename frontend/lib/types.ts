@@ -40,6 +40,7 @@ export interface Proposal {
   forVotes: number;
   againstVotes: number;
   abstainVotes: number;
+  voters?: number;
   quorumRequired: number;
   actions: ProposalAction[];
   votes: Vote[];

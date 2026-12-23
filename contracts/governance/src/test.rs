@@ -558,14 +558,17 @@ fn a_voter_can_change_their_vote_while_voting_is_open() {
     let governance = GovernanceContractClient::new(&env, &governance_id);
 
     governance.vote(&admin, &proposal_id, &VOTE_FOR);
+    assert_eq!(governance.get_proposal(&proposal_id).voters, 1);
     governance.vote(&admin, &proposal_id, &VOTE_AGAINST);
     let proposal = governance.get_proposal(&proposal_id);
+    assert_eq!(proposal.voters, 1);
     assert_eq!(proposal.for_votes, 0);
     assert_eq!(proposal.against_votes, 1_000_000);
     assert_eq!(governance.get_vote(&proposal_id, &admin), Some(VOTE_AGAINST));
 
     governance.vote(&admin, &proposal_id, &VOTE_ABSTAIN);
     let proposal = governance.get_proposal(&proposal_id);
+    assert_eq!(proposal.voters, 1);
     assert_eq!(proposal.for_votes, 0);
     assert_eq!(proposal.against_votes, 0);
     assert_eq!(proposal.abstain_votes, 1_000_000);
@@ -1192,6 +1195,10 @@ fn the_guardian_can_veto_a_queued_proposal_during_the_timelock() {
     let guardian = governance.get_config().guardian;
 
     governance.veto(&guardian, &proposal_id, &veto_reason(&env));
+    env.ledger().set_sequence_number(env.ledger().sequence() + 10_000);
+    let veto = governance.get_veto(&proposal_id).unwrap();
+    assert_eq!(veto.guardian, guardian);
+    assert_eq!(veto.reason, veto_reason(&env));
     assert_eq!(
         governance.get_proposal(&proposal_id).status,
         ProposalStatus::Vetoed

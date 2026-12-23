@@ -6,6 +6,14 @@ extern crate std;
 
 use soroban_sdk::{contract, contractclient, contractimpl, contracttype, contracterror, Address, BytesN, Env, String, Symbol, Val};
 
+mod errors;
+mod storage;
+pub mod events;
+pub mod views;
+
+pub use errors::GovernanceError;
+pub use storage::DataKey;
+
 /// Subset of the QUORUM token interface the governor depends on.
 ///
 /// Generates `TokenClient`, used to cross-invoke the token contract at the
@@ -24,50 +32,9 @@ pub trait TokenInterface {
     fn checkpoint_retention(env: Env) -> u32;
 }
 
-#[contracterror]
-#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
-#[repr(u32)]
-pub enum GovernanceError {
-    AlreadyInitialized      = 1,
-    Unauthorized            = 2,
-    ProposalNotFound        = 3,
-    VotingNotActive         = 4,
-    AlreadyVoted            = 5,
-    QuorumNotReached        = 6,
-    ProposalNotPassed       = 7,
-    AlreadyExecuted         = 8,
-    BelowProposalThreshold  = 9,
-    InvalidVoteChoice       = 10,
-    VotingPeriodEnded       = 11,
-    TimelockNotExpired      = 12,
-    Overflow                = 13,
-    NoVotingPower           = 14,
-    ExecutionExpired        = 15,
-    ContractPaused          = 16,
-    InvalidQuorumBps        = 17,
-    NotInitialized          = 18,
-    EmptyTitle              = 19,
-    TitleTooLong            = 20,
-    DescriptionTooLong      = 21,
-    MinimumQuorumRequired   = 22,
-    MinimumTimelockRequired = 23,
-    EmptyVetoReason         = 24,
-    VetoReasonTooLong       = 25,
-    VetoWindowClosed        = 26,
-    TargetNotAllowed        = 27,
-    InvalidCosponsors       = 28,
-    InvalidAmount           = 29,
-    InsufficientDeposit     = 30,
-    NotExecutable           = 31,
-    ProposalNotCancellable  = 32,
-    ProposerOnCooldown      = 33,
-    VotingNotStarted        = 34,
-    TooManyActions          = 35,
-    ActionFailed            = 36,
-    TokenDelegationFailed  = 37,
-    ActionAddedAfterVotingStarted = 38,
-    InvalidVotingPeriod     = 39,
-}
+// TokenError::Overflow is 6 in the QUORUM token contract. Keep this in sync
+// with the token error enum; the overflow check must not depend on a bare code.
+const TOKEN_ERROR_OVERFLOW: u32 = 6;
 
 /// Basis-point denominator: `quorum_bps` of 500 means 5% of total supply.
 const BPS_DENOMINATOR: i128 = 10_000;
@@ -254,6 +221,13 @@ pub struct ProposalVetoed {
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VetoRecord {
+    pub guardian: Address,
+    pub reason: String,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdminTransferred {
     pub previous_admin: Address,
     pub new_admin: Address,
@@ -419,6 +393,7 @@ pub struct Proposal {
     pub for_votes: i128,
     pub against_votes: i128,
     pub abstain_votes: i128,
+    pub voters: u32,
     pub snapshot_ledger: u32,
     pub start_ledger: u32,
     pub end_ledger: u32,
@@ -451,6 +426,7 @@ pub struct ProposalSummary {
     pub for_votes: i128,
     pub against_votes: i128,
     pub abstain_votes: i128,
+    pub voters: u32,
     pub snapshot_ledger: u32,
     pub start_ledger: u32,
     pub end_ledger: u32,
@@ -492,26 +468,6 @@ pub struct Config {
     pub paused: bool,
     pub proposal_deposit: i128,
     pub proposer_cooldown: u32,
-}
-
-#[contracttype]
-pub enum DataKey {
-    Config,
-    ProposalCount,
-    Proposal(u64),
-    HasVoted(u64, Address),
-    VoteWeight(u64, Address),  // proposal, voter -> weight vote() counted
-    Delegate(Address),
-    PendingAdmin,
-    ProposerIndex(Address, u64), // (proposer, index) -> proposal_id
-    ProposerCount(Address),      // proposer -> count of proposals
-    Deposit(u64),                // proposal -> deposit held by the contract
-    CoSponsors(u64),             // proposal -> co-sponsor addresses
-    Conviction(u64),             // conviction proposal -> ConvictionTally
-    ProposalAction(u64),         // proposal -> actions dispatched by execute(), in order
-    AllowedTarget(Address),      // contract -> true if an action may call it
-    LastProposal(Address),       // proposer -> ledger of their latest proposal
-    Stats,
 }
 
 #[contract]
@@ -660,6 +616,9 @@ impl GovernanceContract {
             Self::touch_persistent(&env, &conviction_key);
         }
 
+        if previous.is_none() {
+            proposal.voters = proposal.voters.saturating_add(1);
+        }
         env.storage().persistent().set(&DataKey::Proposal(proposal_id), &proposal);
         env.storage().persistent().set(&DataKey::HasVoted(proposal_id, voter.clone()), &support);
         env.storage().persistent().set(&DataKey::VoteWeight(proposal_id, voter.clone()), &voting_power);
@@ -691,8 +650,8 @@ impl GovernanceContract {
         match token.try_delegate(&delegator, &delegatee) {
             Ok(Ok(())) => (),
             Err(Ok(error)) => {
-                // TokenError::Overflow is 6; keep the governor's public code.
-                if error == soroban_sdk::Error::from_contract_error(6) {
+                // Keep the governor's public code in sync with TokenError::Overflow.
+                if error == soroban_sdk::Error::from_contract_error(TOKEN_ERROR_OVERFLOW) {
                     return Err(GovernanceError::Overflow);
                 }
                 return Err(GovernanceError::TokenDelegationFailed);
@@ -1002,6 +961,7 @@ impl GovernanceContract {
                     for_votes: p.for_votes,
                     against_votes: p.against_votes,
                     abstain_votes: p.abstain_votes,
+                    voters: p.voters,
                     snapshot_ledger: p.snapshot_ledger,
                     start_ledger: p.start_ledger,
                     end_ledger: p.end_ledger,
@@ -1441,6 +1401,12 @@ impl GovernanceContract {
         let previous = proposal.status.clone();
         proposal.status = ProposalStatus::Vetoed;
         env.storage().persistent().set(&DataKey::Proposal(proposal_id), &proposal);
+        let veto_key = DataKey::Veto(proposal_id);
+        env.storage().persistent().set(
+            &veto_key,
+            &VetoRecord { guardian: caller.clone(), reason: reason.clone() },
+        );
+        Self::touch_persistent(&env, &veto_key);
         Self::touch_proposal(&env, proposal_id);
         Self::record_status_change(&env, &previous, &proposal.status);
 
@@ -1449,6 +1415,10 @@ impl GovernanceContract {
             ProposalVetoed { id: proposal_id, guardian: caller, reason },
         );
         Ok(())
+    }
+
+    pub fn get_veto(env: Env, proposal_id: u64) -> Option<VetoRecord> {
+        env.storage().persistent().get(&DataKey::Veto(proposal_id))
     }
 
     pub fn cancel_admin_transfer(env: Env) -> Result<(), GovernanceError> {
@@ -1673,7 +1643,7 @@ impl GovernanceContract {
             .ok_or(GovernanceError::Overflow)?;
         let proposal = Proposal {
             id, proposer: proposer.clone(), title, description,
-            for_votes: 0, against_votes: 0, abstain_votes: 0,
+            for_votes: 0, against_votes: 0, abstain_votes: 0, voters: 0,
             snapshot_ledger: current,
             start_ledger,
             end_ledger,
@@ -1857,11 +1827,12 @@ impl GovernanceContract {
 
         // Per-proposal entries that may or may not exist depending on whether
         // the proposal used them. `extend_ttl` on a missing key is a no-op.
-        let optional_keys: [DataKey; 4] = [
+        let optional_keys: [DataKey; 5] = [
             DataKey::ProposalAction(id),
             DataKey::Deposit(id),
             DataKey::CoSponsors(id),
             DataKey::Conviction(id),
+            DataKey::Veto(id),
         ];
         for key in optional_keys.iter() {
             if storage.has(key) {

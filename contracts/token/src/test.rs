@@ -34,6 +34,11 @@ fn deploy(env: &Env) -> (Address, QuorumTokenClient<'_>) {
 // ─── Initialization & metadata ───────────────────────────────────────────────
 
 #[test]
+fn token_error_overflow_code_is_stable() {
+    assert_eq!(TokenError::Overflow as u32, 6);
+}
+
+#[test]
 fn initialize_sets_metadata_supply_and_admin_balance() {
     let env = Env::default();
     let (admin, token) = deploy(&env);

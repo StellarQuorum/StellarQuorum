@@ -378,6 +378,17 @@ export class QuorumClient {
    * guardian and required reason. The event is searched only over that
    * proposal's timelock window, using Soroban RPC's event filters.
    */
+  async getProposalVeto(id: bigint): Promise<ProposalVetoedEvent | null> {
+    const raw = await this.simulate<{ guardian: string; reason: string } | null>(
+      'get_veto',
+      nativeToScVal(id, { type: 'u64' }),
+    );
+    if (raw?.guardian && raw.reason !== undefined) {
+      return { type: 'proposal_vetoed', id, guardian: raw.guardian, reason: raw.reason };
+    }
+    return this.getProposalVetoEvent(id);
+  }
+
   async getProposalVetoEvent(id: bigint): Promise<ProposalVetoedEvent | null> {
     const proposal = await this.getProposal(id);
     if (!proposal || proposal.status !== 'Vetoed' || proposal.queueLedger === 0) return null;
@@ -2034,6 +2045,7 @@ interface RawProposal {
   for_votes: bigint;
   against_votes: bigint;
   abstain_votes: bigint;
+  voters?: number;
   snapshot_ledger: number;
   start_ledger: number;
   end_ledger: number;
@@ -2093,6 +2105,7 @@ interface RawProposalSummary {
   for_votes: bigint;
   against_votes: bigint;
   abstain_votes: bigint;
+  voters?: number;
   snapshot_ledger: number;
   start_ledger: number;
   end_ledger: number;
@@ -2109,6 +2122,7 @@ function decodeProposalSummary(raw: RawProposalSummary): ProposalSummary {
     forVotes: raw.for_votes,
     againstVotes: raw.against_votes,
     abstainVotes: raw.abstain_votes,
+    voters: raw.voters ?? 0,
     snapshotLedger: raw.snapshot_ledger,
     startLedger: raw.start_ledger,
     endLedger: raw.end_ledger,
@@ -2127,6 +2141,7 @@ function decodeProposal(raw: RawProposal): Proposal {
     forVotes: raw.for_votes,
     againstVotes: raw.against_votes,
     abstainVotes: raw.abstain_votes,
+    voters: raw.voters ?? 0,
     snapshotLedger: raw.snapshot_ledger,
     startLedger: raw.start_ledger,
     endLedger: raw.end_ledger,
