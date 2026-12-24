@@ -100,16 +100,13 @@ fi
 WASM_DIR="contracts/target/wasm32-unknown-unknown/release"
 
 if [[ "$DRY_RUN" == "true" ]]; then
-  echo "[DRY RUN] Would deploy QUORUM token"
-  TOKEN_ID="SAMPLE_TOKEN_ID"
-  echo "[DRY RUN] Would initialize token with:"
+  echo "[DRY RUN] Would deploy QUORUM token (with constructor args):"
   echo "         --admin $SOURCE_ACCOUNT"
   echo "         --name Quorum --symbol QUORUM --decimals 7"
   echo "         --initial_supply $INITIAL_SUPPLY"
+  TOKEN_ID="SAMPLE_TOKEN_ID"
 
-  echo "[DRY RUN] Would deploy Governance contract"
-  GOV_ID="SAMPLE_GOV_ID"
-  echo "[DRY RUN] Would initialize governance with:"
+  echo "[DRY RUN] Would deploy Governance contract (with constructor args):"
   echo "         --admin $SOURCE_ACCOUNT"
   echo "         --guardian $GUARDIAN"
   echo "         --token $TOKEN_ID"
@@ -118,37 +115,32 @@ if [[ "$DRY_RUN" == "true" ]]; then
   echo "         --timelock_period $TIMELOCK_PERIOD"
   echo "         --execution_grace_period $EXECUTION_GRACE_PERIOD"
   echo "         --proposal_threshold $PROPOSAL_THRESHOLD"
+  GOV_ID="SAMPLE_GOV_ID"
 else
   echo "Deploying QUORUM token..."
   TOKEN_ID=$(stellar contract deploy \
     --wasm "$WASM_DIR/quorum_token.wasm" \
     --source "$SOURCE_ACCOUNT" \
     --rpc-url "$RPC_URL" \
-    --network-passphrase "$PASSPHRASE")
-  echo "  Token: $TOKEN_ID"
-
-  stellar contract invoke --id "$TOKEN_ID" --source "$SOURCE_ACCOUNT" \
-    --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" \
-    -- initialize --admin "$SOURCE_ACCOUNT" \
+    --network-passphrase "$PASSPHRASE" \
+    -- --admin "$SOURCE_ACCOUNT" \
     --name "Quorum" --symbol "QUORUM" --decimals 7 \
-    --initial_supply "$INITIAL_SUPPLY"
+    --initial_supply "$INITIAL_SUPPLY")
+  echo "  Token: $TOKEN_ID"
 
   echo "Deploying Governance contract..."
   GOV_ID=$(stellar contract deploy \
     --wasm "$WASM_DIR/quorum_governance.wasm" \
     --source "$SOURCE_ACCOUNT" \
     --rpc-url "$RPC_URL" \
-    --network-passphrase "$PASSPHRASE")
-  echo "  Governance: $GOV_ID"
-
-  stellar contract invoke --id "$GOV_ID" --source "$SOURCE_ACCOUNT" \
-    --rpc-url "$RPC_URL" --network-passphrase "$PASSPHRASE" \
-    -- initialize --admin "$SOURCE_ACCOUNT" \
+    --network-passphrase "$PASSPHRASE" \
+    -- --admin "$SOURCE_ACCOUNT" \
     --guardian "$GUARDIAN" \
     --token "$TOKEN_ID" --quorum_bps "$QUORUM_BPS" \
     --voting_period "$VOTING_PERIOD" --timelock_period "$TIMELOCK_PERIOD" \
     --execution_grace_period "$EXECUTION_GRACE_PERIOD" \
-    --proposal_threshold "$PROPOSAL_THRESHOLD"
+    --proposal_threshold "$PROPOSAL_THRESHOLD")
+  echo "  Governance: $GOV_ID"
 fi
 
 if [[ "$DRY_RUN" == "true" ]]; then

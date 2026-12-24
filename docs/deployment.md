@@ -22,8 +22,8 @@ NETWORK=testnet SOURCE_ACCOUNT=G... bash scripts/deploy.sh
 
 The script will:
 1. Build both contracts to WASM
-2. Deploy the QUORUM token contract and mint the initial supply
-3. Deploy the governance contract and initialize it with default parameters
+2. Deploy the QUORUM token contract with constructor args (deploy + init in one transaction)
+3. Deploy the governance contract with constructor args (deploy + init in one transaction)
 4. Print the contract IDs for your `.env.local`
 
 ## What the Script Deploys
@@ -51,9 +51,11 @@ Initialized with the following default parameters:
 
 See [governance-parameters.md](./governance-parameters.md) for guidance on choosing these values.
 
-## Initialization Parameters
+## Constructor Parameters
 
-The `initialize` call takes eight arguments and sets them **once**; the contract has no `update_config()`. Only the proposal deposit, the proposer cooldown and the guardian can be changed later, through their own admin calls. Choose carefully.
+Both contracts use `__constructor` (soroban-sdk 22+), so deployment and initialization happen atomically in a single transaction. There is no public `initialize` entry point.
+
+The governance constructor takes eight arguments:
 
 ```
 --admin <ADDRESS>          The deployer address (can pause and rotate admin)
@@ -170,6 +172,6 @@ NEXT_PUBLIC_USE_FIXTURE=0
 
 ## Troubleshooting
 
-- **"Already initialized"**: The contract was already initialized. Each instance is single-use — deploy a new contract to re-initialize.
+- **"Already initialized"**: This error no longer applies — contracts are initialized atomically at deploy time via `__constructor`. Deploy a new contract address if you need fresh state.
 - **Insufficient balance**: Fund your account with XLM via the [Stellar Laboratory](https://laboratory.stellar.org/) faucet.
 - **RPC errors**: Ensure your RPC URL matches the network (testnet vs mainnet).

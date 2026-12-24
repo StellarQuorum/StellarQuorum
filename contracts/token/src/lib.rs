@@ -233,8 +233,7 @@ pub struct QuorumToken;
 
 #[contractimpl]
 impl QuorumToken {
-    pub fn initialize(env: Env, admin: Address, name: String, symbol: String, decimals: u32, initial_supply: i128) -> Result<(), TokenError> {
-        if env.storage().instance().has(&DataKey::Admin) { return Err(TokenError::AlreadyInitialized); }
+    pub fn __constructor(env: Env, admin: Address, name: String, symbol: String, decimals: u32, initial_supply: i128) -> Result<(), TokenError> {
         if initial_supply < 0 { return Err(TokenError::InvalidSupply); }
         if initial_supply > MAX_SUPPLY { return Err(TokenError::SupplyCapExceeded); }
         if decimals > MAX_DECIMALS { return Err(TokenError::InvalidDecimals); }
